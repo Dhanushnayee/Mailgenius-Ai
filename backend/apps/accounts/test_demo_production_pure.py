@@ -1,0 +1,212 @@
+"""Pure-Python tests for production demo login defaults, isolation, CORS/CSRF normalization, and Render/GitHub deploy config.
+
+Runs with zero Django runtime dependencies via:
+    python3 -m unittest backend/apps/accounts/test_demo_production_pure.py -v
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = BACKEND_ROOT.parent
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+from apps.accounts.services import demo_service
+from core.env import get_env_origin_list, normalize_origin
+
+
+class DemoServicePolicyPureTests(unittest.TestCase):
+    """Verify server-side demo login policy defaults and account-isolation safeguards."""
+
+    def test_demo_login_enabled_by_default_with_isolated_email(self):
+        empty_settings = SimpleNamespace()
+        self.assertTrue(demo_service.is_demo_login_enabled(empty_settings))
+
+        user_cfg = demo_service.resolve_demo_user_config(empty_settings)
+        self.assertTrue(user_cfg["enabled"])
+        self.assertEqual(user_cfg["email"], "demo@mailgenius.ai")
+        self.assertEqual(user_cfg["password"], "")
+        self.assertEqual(user_cfg["full_name"], "Maya Lin")
+
+        # Admin demo remains strictly opt-in until explicit server env credentials are provided
+        admin_cfg = demo_service.resolve_demo_admin_config(empty_settings)
+        self.assertTrue(admin_cfg["enabled"])
+        self.assertFalse(admin_cfg["configured"])
+        self.assertEqual(admin_cfg["email"], "")
+
+    def test_explicit_false_disables_demo_login(self):
+        disabled_settings = SimpleNamespace(
+            DEMO_ACCOUNT_ENABLED=False,
+            DEMO_LOGIN_ENABLED=False,
+        )
+        self.assertFalse(demo_service.is_demo_login_enabled(disabled_settings))
+        self.assertFalse(demo_service.resolve_demo_user_config(disabled_settings)["enabled"])
+        self.assertFalse(demo_service.resolve_demo_admin_config(disabled_settings)["enabled"])
+
+    def test_standard_demo_isolation_blocks_privileged_accounts(self):
+        for privileged in (
+            SimpleNamespace(is_superuser=True, is_staff=False, role="professional"),
+            SimpleNamespace(is_superuser=False, is_staff=True, role="professional"),
+            SimpleNamespace(is_superuser=False, is_staff=False, role="admin"),
+        ):
+            with self.assertRaises(demo_service.DemoAuthError) as ctx:
+                demo_service.validate_demo_account_isolation(privileged, is_admin_demo=False)
+            self.assertEqual(ctx.exception.code, "DEMO_ACCOUNT_ISOLATION_CONFLICT")
+            self.assertEqual(ctx.exception.status_code, 503)
+
+        # Standard non-privileged demo account passes isolation check cleanly
+        normal_demo = SimpleNamespace(
+            is_superuser=False,
+            is_staff=False,
+            role="professional",
+        )
+        demo_service.validate_demo_account_isolation(normal_demo, is_admin_demo=False)
+
+    def test_demo_account_email_alias_override_not_shadowed_by_default_user_email(self):
+        # Simulates Django @override_settings(DEMO_ACCOUNT_EMAIL=..., DEMO_ACCOUNT_PASSWORD=...)
+        # while settings.DEMO_USER_EMAIL still carries the default "demo@mailgenius.ai".
+        overridden_settings = SimpleNamespace(
+            DEMO_ACCOUNT_ENABLED=False,
+            DEMO_LOGIN_ENABLED=True,
+            DEMO_USER_EMAIL="demo@mailgenius.ai",
+            DEMO_USER_PASSWORD="",
+            DEMO_ACCOUNT_EMAIL="demo@mailgenius.test",
+            DEMO_ACCOUNT_PASSWORD="Demo!TestPassword2026",
+            DEMO_ACCOUNT_FULL_NAME="Maya Lin",
+        )
+        cfg = demo_service.resolve_demo_user_config(overridden_settings)
+        self.assertTrue(cfg["enabled"])
+        self.assertEqual(cfg["email"], "demo@mailgenius.test")
+        self.assertEqual(cfg["password"], "Demo!TestPassword2026")
+        self.assertEqual(cfg["full_name"], "Maya Lin")
+
+        # Explicit custom DEMO_USER_EMAIL still takes precedence when customized
+        custom_user_settings = SimpleNamespace(
+            DEMO_ACCOUNT_ENABLED=True,
+            DEMO_LOGIN_ENABLED=True,
+            DEMO_USER_EMAIL="custom.demo@mailgenius.ai",
+            DEMO_USER_PASSWORD="Custom!Password2026",
+            DEMO_ACCOUNT_EMAIL="demo@mailgenius.ai",
+            DEMO_ACCOUNT_PASSWORD="",
+        )
+        custom_cfg = demo_service.resolve_demo_user_config(custom_user_settings)
+        self.assertEqual(custom_cfg["email"], "custom.demo@mailgenius.ai")
+        self.assertEqual(custom_cfg["password"], "Custom!Password2026")
+
+    def test_ci_regression_exports_and_constants_available(self):
+        from apps.ai_engine.constants import AIFeatureCategory
+        from apps.ai_engine.services.exceptions import (
+            AIProviderTimeoutError,
+            AITimeoutError,
+            AIUsageLimitError,
+            AIUsageLimitExceededError,
+        )
+        from apps.automation.constants import ACTIVE_FOLLOWUP_STATUSES, FollowUpStatus
+
+        self.assertIs(AIUsageLimitExceededError, AIUsageLimitError)
+        self.assertIs(AIProviderTimeoutError, AITimeoutError)
+        self.assertEqual(
+            ACTIVE_FOLLOWUP_STATUSES,
+            frozenset(
+                {
+                    FollowUpStatus.PENDING.value,
+                    FollowUpStatus.DUE.value,
+                    FollowUpStatus.SNOOZED.value,
+                }
+            ),
+        )
+        # Ensure ai_service entitlement mapping only references real AIFeatureCategory attributes
+        ai_service_src = (
+            BACKEND_ROOT / "apps" / "ai_engine" / "services" / "ai_service.py"
+        ).read_text(encoding="utf-8")
+        for removed in (
+            "AIFeatureCategory.WRITING_IMPROVEMENT",
+            "AIFeatureCategory.SUMMARIZATION",
+            "AIFeatureCategory.TRANSLATION",
+            "AIFeatureCategory.RESUME_AI",
+            "AIFeatureCategory.VOICE_TO_EMAIL",
+            "AIFeatureCategory.FOLLOWUP_AI",
+        ):
+            self.assertNotIn(removed, ai_service_src)
+        self.assertTrue(hasattr(AIFeatureCategory, "WRITING_IMPROVE"))
+        self.assertTrue(hasattr(AIFeatureCategory, "VOICE_AI"))
+
+
+class CORSAndProductionConfigPureTests(unittest.TestCase):
+    """Verify CORS/CSRF origin normalization and production deployment configuration."""
+
+    def test_origin_normalization_strips_trailing_slashes_and_subpaths(self):
+        self.assertEqual(
+            normalize_origin("https://username.github.io/MailGenius-AI/"),
+            "https://username.github.io",
+        )
+        self.assertEqual(
+            normalize_origin("HTTPS://App.MailGenius.Example:8443/"),
+            "https://App.MailGenius.Example:8443",
+        )
+        # Wildcards are preserved verbatim so production.py rejects them fail-fast
+        self.assertEqual(normalize_origin("*"), "*")
+
+        with patch.dict(
+            os.environ,
+            {
+                "TEST_CORS_ORIGINS": (
+                    "https://user.github.io/MailGenius-AI/, "
+                    "https://user.github.io/, "
+                    "https://mailgenius.vercel.app/"
+                )
+            },
+            clear=False,
+        ):
+            parsed = get_env_origin_list("TEST_CORS_ORIGINS")
+            self.assertEqual(
+                parsed,
+                ["https://user.github.io", "https://mailgenius.vercel.app"],
+            )
+
+    def test_production_settings_and_render_blueprint_defaults(self):
+        base_src = (BACKEND_ROOT / "config" / "settings" / "base.py").read_text(encoding="utf-8")
+        prod_src = (BACKEND_ROOT / "config" / "settings" / "production.py").read_text(encoding="utf-8")
+        render_src = (BACKEND_ROOT / "render.yaml").read_text(encoding="utf-8")
+        views_src = (BACKEND_ROOT / "apps" / "accounts" / "views.py").read_text(encoding="utf-8")
+
+        # Demo enabled by default in base, production, and Render blueprint
+        self.assertIn('default=get_env_bool("DEMO_LOGIN_ENABLED", default=True)', base_src)
+        self.assertIn('default=get_env_bool("DEMO_LOGIN_ENABLED", default=True)', prod_src)
+        self.assertIn('default=get_env_str("DEMO_ACCOUNT_EMAIL", default="demo@mailgenius.ai")', base_src)
+        self.assertIn('key: DEMO_ACCOUNT_ENABLED\n        value: "True"', render_src)
+        self.assertIn("seed_demo_account", render_src)
+
+        # Cross-origin HTTPS cookie & CORS/CSRF hardening in production
+        self.assertIn('AUTH_COOKIE_SAMESITE = get_env_str("AUTH_COOKIE_SAMESITE", default="None")', prod_src)
+        self.assertIn("AUTH_COOKIE_SECURE = True", prod_src)
+        self.assertIn("CSRF_COOKIE_SECURE = True", prod_src)
+        self.assertIn("SECURE_REDIRECT_EXEMPT", prod_src)
+        self.assertIn("Wildcard origins are forbidden in CORS_ALLOWED_ORIGINS", prod_src)
+        self.assertIn("CORS_ALLOW_ALL_ORIGINS = False", base_src)
+        self.assertIn("CORS_ALLOW_CREDENTIALS = True", base_src)
+        self.assertIn('"x-csrftoken"', base_src)
+        self.assertIn('key: AUTH_COOKIE_SAMESITE\n        value: "None"', render_src)
+
+        # Auth views return csrf_token for cross-origin SPAs (GitHub Pages / Vercel -> Render)
+        self.assertGreaterEqual(views_src.count('"csrf_token": csrf_token'), 5)
+
+    def test_ci_and_pages_workflows_do_not_disable_demo_login(self):
+        ci_src = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        pages_src = (REPO_ROOT / ".github" / "workflows" / "deploy-pages.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn('VITE_DEMO_LOGIN_ENABLED: "false"', ci_src)
+        self.assertIn("VITE_API_BASE_URL", pages_src)
+        self.assertIn("VITE_BASE_PATH", pages_src)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,151 @@
+"""Pure-Python Phase 20 regression, security, migration-graph, and production-config tests.
+
+Runs with zero third-party/Django runtime dependencies via:
+    python3 -m unittest backend/core/tests_pure_phase20.py -v
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+import re
+import sys
+import unittest
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = BACKEND_ROOT.parent
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+
+class Phase20BillingRemovalRegressionTests(unittest.TestCase):
+    """Verify paid billing/subscription modules and gates are cleanly removed."""
+
+    def test_billing_app_and_urls_are_removed(self):
+        self.assertFalse((BACKEND_ROOT / "apps" / "billing").exists())
+
+        base_settings = (BACKEND_ROOT / "config/settings/base.py").read_text(encoding="utf-8")
+        self.assertNotIn("apps.billing", base_settings)
+        self.assertNotIn("PAYMENT_PROVIDER", base_settings)
+        self.assertNotIn("STRIPE_SECRET_KEY", base_settings)
+
+        api_urls = (BACKEND_ROOT / "config/api_v1_urls.py").read_text(encoding="utf-8")
+        self.assertNotIn("apps.billing", api_urls)
+        self.assertNotIn("subscriptions/", api_urls)
+        self.assertNotIn("billing/", api_urls)
+        self.assertNotIn("plans/", api_urls)
+
+    def test_ai_and_admin_services_have_no_subscription_gates(self):
+        ai_service = (BACKEND_ROOT / "apps/ai_engine/services/ai_service.py").read_text(encoding="utf-8")
+        usage_tracker = (BACKEND_ROOT / "apps/ai_engine/services/usage_tracker.py").read_text(encoding="utf-8")
+        admin_service = (BACKEND_ROOT / "apps/analytics/services/admin_service.py").read_text(encoding="utf-8")
+
+        for src in (ai_service, usage_tracker, admin_service):
+            self.assertNotIn("apps.billing", src)
+            self.assertNotIn("EntitlementService", src)
+            self.assertNotIn("SubscriptionPlan", src)
+
+        # Suspended account guard and non-billing safety limits remain intact
+        self.assertIn("suspended_at", usage_tracker)
+        self.assertIn("AI_DAILY_REQUEST_LIMIT", usage_tracker)
+        self.assertIn("AI_MONTHLY_TOKEN_LIMIT", usage_tracker)
+        self.assertNotIn("payment_provider", admin_service)
+
+    def test_billing_notifications_field_removed_with_matching_migration(self):
+        profile_models = (BACKEND_ROOT / "apps/accounts/profile_models.py").read_text(encoding="utf-8")
+        self.assertNotIn("billing_notifications", profile_models)
+
+        mig_0012 = (
+            BACKEND_ROOT / "apps/accounts/migrations/0012_remove_billing_notifications.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("0011_resend_otp_tracking_and_purpose", mig_0012)
+        self.assertIn("RemoveField", mig_0012)
+        self.assertIn("billing_notifications", mig_0012)
+
+
+class Phase20MigrationAndStaticSecurityAuditTests(unittest.TestCase):
+    """Static verification of migration graph, security invariants, and zero-TS frontend policy."""
+
+    def test_migration_graph_integrity_and_unique_db_tables(self):
+        mig_paths = sorted((BACKEND_ROOT / "apps").glob("*/migrations/0*.py"))
+        self.assertGreaterEqual(len(mig_paths), 25)
+
+        nodes = set()
+        by_app: dict[str, list[str]] = {}
+        same_app_referenced: set[tuple[str, str]] = set()
+        all_deps: list[tuple[tuple[str, str], tuple[str, str]]] = []
+        db_tables: dict[str, str] = {}
+
+        for path in mig_paths:
+            app_name = path.parts[-3]
+            mig_name = path.stem
+            nodes.add((app_name, mig_name))
+            by_app.setdefault(app_name, []).append(mig_name)
+
+            source = path.read_text(encoding="utf-8")
+            tree = ast.parse(source, str(path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ClassDef) and node.name == "Migration":
+                    for stmt in node.body:
+                        if isinstance(stmt, ast.Assign):
+                            for target in stmt.targets:
+                                if isinstance(target, ast.Name) and target.id == "dependencies":
+                                    if isinstance(stmt.value, ast.List):
+                                        for elt in stmt.value.elts:
+                                            if isinstance(elt, ast.Tuple) and len(elt.elts) == 2:
+                                                dep_app = getattr(elt.elts[0], "value", None)
+                                                dep_mig = getattr(elt.elts[1], "value", None)
+                                                if dep_app and dep_mig:
+                                                    all_deps.append(((app_name, mig_name), (dep_app, dep_mig)))
+                                                    if dep_app == app_name:
+                                                        same_app_referenced.add((dep_app, dep_mig))
+
+            for tbl in re.findall(r"""['"]db_table['"]\s*:\s*['"]([^'"]+)['"]""", source):
+                self.assertNotIn(
+                    tbl,
+                    db_tables,
+                    f"Duplicate db_table '{tbl}' in {path} and {db_tables.get(tbl)}",
+                )
+                db_tables[tbl] = str(path)
+
+        local_apps = set(by_app.keys())
+        for src, dep in all_deps:
+            if dep[0] in local_apps:
+                self.assertIn(dep, nodes, f"Missing migration dependency {dep} referenced by {src}")
+
+        for app_name, migs in by_app.items():
+            leaves = [m for m in migs if (app_name, m) not in same_app_referenced]
+            self.assertEqual(
+                len(leaves),
+                1,
+                f"App '{app_name}' has {len(leaves)} migration leaves ({leaves}); expected exactly 1.",
+            )
+
+        self.assertGreaterEqual(len(db_tables), 34)
+
+    def test_admin_service_no_longer_queries_property_full_name_in_orm(self):
+        admin_service_src = (BACKEND_ROOT / "apps/analytics/services/admin_service.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("full_name__icontains", admin_service_src)
+        self.assertIn("first_name__icontains", admin_service_src)
+        self.assertIn("last_name__icontains", admin_service_src)
+
+    def test_production_settings_hardening_invariants(self):
+        prod_src = (BACKEND_ROOT / "config/settings/production.py").read_text(encoding="utf-8")
+        self.assertIn("DEBUG = False", prod_src)
+        self.assertIn("CSRF_TRUSTED_ORIGINS", prod_src)
+        self.assertIn("SECURE_REFERRER_POLICY", prod_src)
+        self.assertNotIn("STRIPE_WEBHOOK_SECRET", prod_src)
+        self.assertNotIn("PAYMENT_PROVIDER", prod_src)
+        self.assertIn("AUTH_COOKIE_SECURE = True", prod_src)
+        self.assertIn("X_FRAME_OPTIONS = \"DENY\"", prod_src)
+
+    def test_frontend_pure_javascript_policy_enforced(self):
+        src_dir = REPO_ROOT / "src"
+        ts_files = list(src_dir.rglob("*.ts")) + list(src_dir.rglob("*.tsx"))
+        self.assertEqual(ts_files, [], f"Forbidden TypeScript files found in src/: {ts_files}")
+
+
+if __name__ == "__main__":
+    unittest.main()
