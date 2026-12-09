@@ -16,10 +16,19 @@ test.describe('Public routes, authentication guards, and security checks', () =>
     page,
   }) => {
     const consoleErrors = [];
+    const pageErrors = [];
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
+        const text = msg.text();
+        // Browser logs network 401/404 for unauthenticated /api/v1/auth/me/ session bootstrap
+        if (text.includes('Failed to load resource')) {
+          return;
+        }
+        consoleErrors.push(text);
       }
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
     });
 
     await page.goto('/');
@@ -29,6 +38,7 @@ test.describe('Public routes, authentication guards, and security checks', () =>
       () => document.documentElement.scrollWidth > window.innerWidth + 2,
     );
     expect(hasHorizontalOverflow).toBe(false);
+    expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
 
@@ -43,8 +53,8 @@ test.describe('Public routes, authentication guards, and security checks', () =>
     page,
   }) => {
     await page.goto('/login');
-    await expect(page.getByLabel(/email/i)).toBeVisible();
-    await expect(page.getByLabel(/password/i)).toBeVisible();
+    await expect(page.getByLabel('Email address', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
   });
 

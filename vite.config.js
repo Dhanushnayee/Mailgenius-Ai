@@ -124,6 +124,7 @@ export default defineConfig(() => {
     test: {
       environment: 'jsdom',
       globals: true,
+      maxWorkers: 1,
       setupFiles: ['./src/test/setup.js'],
       exclude: ['node_modules/**', 'dist/**', 'e2e/**'],
       css: false,

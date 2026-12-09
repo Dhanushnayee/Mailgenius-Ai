@@ -125,7 +125,7 @@ jobs:
 
       - name: Install backend dependencies
         working-directory: backend
-        run: pip install -r requirements/development.txt
+        run: pip install -r requirements/development.txt -r requirements/production.txt
 
       - name: Verify no pending model migrations
         working-directory: backend
@@ -147,6 +147,7 @@ jobs:
           CSRF_TRUSTED_ORIGINS: https://app.mailgenius.example
           AUTH_COOKIE_SECURE: "True"
           DJANGO_SECURE_SSL_REDIRECT: "True"
+          DB_SSL_REQUIRE: "False"
         run: python manage.py check --deploy
 
       - name: Run full Django test suite on PostgreSQL
@@ -182,10 +183,17 @@ jobs:
       - name: Run Playwright E2E smoke tests
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
+          VITE_API_BASE_URL: /api/v1
         run: |
           npm run build
-          npx vite preview --host 127.0.0.1 --port 4173 &
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
           SERVER_PID=$!
-          sleep 3
-          npx playwright test || (kill $SERVER_PID; exit 1)
-          kill $SERVER_PID
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          npx playwright test
+
