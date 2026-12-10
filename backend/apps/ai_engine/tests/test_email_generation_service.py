@@ -187,7 +187,14 @@ class EmailGenerationServiceTests(TestCase):
 
     def test_usage_limit_blocks_generation_before_provider_call(self):
         provider = FakeGeminiProvider()
-        service = self._build_service(provider, daily_limit=0)
+        service = self._build_service(provider, daily_limit=1)
+        service.ai_service.usage_tracker.record_request(
+            user=self.user,
+            provider="gemini",
+            model=provider.config.model,
+            feature=AIFeatureCategory.CORE_GENERATION.value,
+            request_status=AIRequestStatus.SUCCEEDED.value,
+        )
         with self.assertRaises(AIUsageLimitExceededError):
             service.generate_email(user=self.user, payload={"purpose": "Follow up on invoice."})
         self.assertEqual(len(provider.calls), 0)

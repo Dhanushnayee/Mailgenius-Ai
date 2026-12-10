@@ -120,7 +120,8 @@ class Phase13EmailManagementAPITests(TestCase):
         self.assertEqual(preview_res.status_code, status.HTTP_200_OK)
         preview = preview_res.data["data"]["preview"]
         self.assertEqual(preview["rendered_subject"], "Following up on Cloud Migration for Acme")
-        self.assertNotIn("onerror=", preview["rendered_body_html"].lower())
+        self.assertNotIn("<img", preview["rendered_body_html"].lower())
+        self.assertIn("&lt;img", preview["rendered_body_html"].lower())
         self.assertEqual(EmailTemplate.objects.get(id=tpl_id).usage_count, 1)
 
         # Favorite, archive, duplicate

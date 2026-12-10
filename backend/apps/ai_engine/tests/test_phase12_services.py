@@ -225,7 +225,10 @@ class Phase12ServicesTests(TestCase):
         self.assertEqual(result["target_language_code"], "ur")
         record = AIEmailIntelligenceRecord.objects.get(id=result["record_id"])
         self.assertEqual(record.operation, Phase12Operation.EMAIL_TRANSLATE.value)
-        self.assertEqual(record.subtype, "en->ur")
+        self.assertEqual(record.subtype, "formal")
+        self.assertEqual(record.source_language, "English")
+        self.assertEqual(record.target_language, "Urdu")
+        self.assertEqual(record.secondary_option, "auto_detect")
 
     def test_subject_service_generates_3_to_5_suggestions_and_handles_provider_errors(self):
         provider = FakePhase12Provider(

@@ -52,12 +52,15 @@ export default function Modal({
     document.body.style.overflow = 'hidden';
 
     const focusTimer = window.requestAnimationFrame(() => {
-      if (initialFocusRef?.current) {
-        initialFocusRef.current.focus();
-        return;
-      }
       const panel = panelRef.current;
       if (!panel) {
+        return;
+      }
+      if (panel.contains(document.activeElement) && document.activeElement !== panel) {
+        return;
+      }
+      if (initialFocusRef?.current) {
+        initialFocusRef.current.focus();
         return;
       }
       const focusables = panel.querySelectorAll(FOCUSABLE_SELECTOR);

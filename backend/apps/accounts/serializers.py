@@ -32,6 +32,7 @@ class UserPublicSerializer(serializers.ModelSerializer):
             "email",
             "role",
             "role_label",
+            "is_staff",
             "is_email_verified",
             "email_verified_at",
             "is_active",
