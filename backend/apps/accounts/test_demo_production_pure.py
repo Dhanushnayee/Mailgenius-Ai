@@ -208,7 +208,10 @@ class CORSAndProductionConfigPureTests(unittest.TestCase):
         self.assertIn('DB_SSL_REQUIRE: "False"', ci_src)
         self.assertIn("VITE_API_BASE_URL", pages_src)
         self.assertIn("VITE_BASE_PATH", pages_src)
-        self.assertIn("vars.VITE_API_BASE_URL || '/api/v1'", pages_src)
+        self.assertIn(
+            "vars.VITE_API_BASE_URL || 'https://mailgenius-backend-yt8a.onrender.com/api/v1'",
+            pages_src,
+        )
 
 
 if __name__ == "__main__":
