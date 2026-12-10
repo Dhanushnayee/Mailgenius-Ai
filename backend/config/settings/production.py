@@ -7,6 +7,10 @@ from core.env import (
     get_env_bool,
     get_env_int,
     get_env_str,
+    has_cross_site_origins,
+    merge_origin_into_list,
+    normalize_cookie_samesite,
+    normalize_origin,
     validate_production_secret_key,
 )
 
@@ -23,6 +27,7 @@ from .base import (
     EMAIL_PROVIDER,
     EMAIL_USE_SSL,
     EMAIL_USE_TLS,
+    FRONTEND_URL,
     JWT_SIGNING_KEY,
     MIDDLEWARE,
     OTP_TEST_MODE,
@@ -111,6 +116,16 @@ if not CSRF_TRUSTED_ORIGINS:
 if any("*" in origin for origin in CSRF_TRUSTED_ORIGINS):
     raise ImproperlyConfigured("Wildcard origins are forbidden in CSRF_TRUSTED_ORIGINS.")
 
+_normalized_frontend_origin = normalize_origin(FRONTEND_URL)
+if _normalized_frontend_origin.startswith("https://") and "*" not in _normalized_frontend_origin:
+    CORS_ALLOWED_ORIGINS = merge_origin_into_list(
+        CORS_ALLOWED_ORIGINS, _normalized_frontend_origin
+    )
+    CSRF_TRUSTED_ORIGINS = merge_origin_into_list(
+        CSRF_TRUSTED_ORIGINS, _normalized_frontend_origin
+    )
+CORS_ALLOW_CREDENTIALS = True
+
 DATABASES = {
     "default": build_postgres_database_config(
         conn_max_age=get_env_int("DB_CONN_MAX_AGE", default=600),
@@ -147,9 +162,16 @@ SECURE_REDIRECT_EXEMPT = [r"^health/?$", r"^health/ready/?$"]
 AUTH_COOKIE_SECURE = True
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
+CSRF_COOKIE_HTTPONLY = False
+AUTH_ACCESS_COOKIE_PATH = "/"
+AUTH_REFRESH_COOKIE_PATH = "/api/v1/auth/"
+CSRF_COOKIE_PATH = "/"
+SESSION_COOKIE_PATH = "/"
 AUTH_COOKIE_SAMESITE = get_env_str("AUTH_COOKIE_SAMESITE", default="None")
-if AUTH_COOKIE_SAMESITE not in {"None", "Lax", "Strict"}:
-    raise ImproperlyConfigured("AUTH_COOKIE_SAMESITE must be one of 'None', 'Lax', or 'Strict'.")
+AUTH_COOKIE_SAMESITE = normalize_cookie_samesite(AUTH_COOKIE_SAMESITE, default="None")
+if AUTH_COOKIE_SAMESITE == "Lax" and has_cross_site_origins(ALLOWED_HOSTS, CORS_ALLOWED_ORIGINS):
+    # Cross-site credentialed XHR (e.g., github.io -> onrender.com) fails under SameSite=Lax.
+    AUTH_COOKIE_SAMESITE = "None"
 SESSION_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
 CSRF_COOKIE_SAMESITE = AUTH_COOKIE_SAMESITE
 SECURE_CONTENT_TYPE_NOSNIFF = True

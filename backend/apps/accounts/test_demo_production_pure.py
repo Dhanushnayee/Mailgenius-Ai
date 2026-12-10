@@ -213,6 +213,59 @@ class CORSAndProductionConfigPureTests(unittest.TestCase):
             pages_src,
         )
 
+    def test_cross_site_cookie_samesite_and_origin_helpers(self):
+        from core.env import (
+            ImproperlyConfigured,
+            has_cross_site_origins,
+            merge_origin_into_list,
+            normalize_cookie_samesite,
+        )
+
+        self.assertEqual(normalize_cookie_samesite("", default="None"), "None")
+        self.assertEqual(normalize_cookie_samesite("none", default="Lax"), "None")
+        self.assertEqual(normalize_cookie_samesite("lax", default="None"), "Lax")
+        self.assertEqual(normalize_cookie_samesite("STRICT", default="None"), "Strict")
+        with self.assertRaises(ImproperlyConfigured):
+            normalize_cookie_samesite("invalid")
+
+        # GitHub Pages -> Render is cross-site; subdomain pairs on the same domain are same-site.
+        self.assertTrue(
+            has_cross_site_origins(
+                ["mailgenius-backend-yt8a.onrender.com"],
+                ["https://dhanushnayee.github.io"],
+            )
+        )
+        self.assertFalse(
+            has_cross_site_origins(
+                ["api.mailgenius.example"],
+                ["https://app.mailgenius.example"],
+            )
+        )
+        self.assertEqual(
+            merge_origin_into_list(
+                ["https://other.example/"],
+                "https://dhanushnayee.github.io/MailGenius-AI/",
+            ),
+            ["https://other.example", "https://dhanushnayee.github.io"],
+        )
+
+        base_src = (BACKEND_ROOT / "config" / "settings" / "base.py").read_text(encoding="utf-8")
+        prod_src = (BACKEND_ROOT / "config" / "settings" / "production.py").read_text(encoding="utf-8")
+        render_src = (BACKEND_ROOT / "render.yaml").read_text(encoding="utf-8")
+        tok_src = (
+            BACKEND_ROOT / "apps" / "accounts" / "services" / "token_service.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('AUTH_ACCESS_COOKIE_PATH = "/"', base_src)
+        self.assertIn('AUTH_REFRESH_COOKIE_PATH = "/api/v1/auth/"', base_src)
+        self.assertIn('CSRF_COOKIE_PATH = "/"', base_src)
+        self.assertIn("CSRF_COOKIE_HTTPONLY = False", prod_src)
+        self.assertIn("CORS_ALLOW_CREDENTIALS = True", prod_src)
+        self.assertIn("has_cross_site_origins", prod_src)
+        self.assertIn("if samesite == \"None\":\n        secure = True", tok_src)
+        self.assertIn("https://dhanushnayee.github.io", render_src)
+        self.assertIn("mailgenius-backend-yt8a.onrender.com", render_src)
+
 
 if __name__ == "__main__":
     unittest.main()

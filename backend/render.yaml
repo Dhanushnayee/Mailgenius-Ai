@@ -41,17 +41,17 @@ services:
       - key: JWT_SIGNING_KEY
         sync: false
       - key: DJANGO_ALLOWED_HOSTS
-        sync: false
+        value: "mailgenius-backend-yt8a.onrender.com"
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL
-        sync: false
+        value: "https://dhanushnayee.github.io"
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
+        value: "https://dhanushnayee.github.io"
       - key: CSRF_TRUSTED_ORIGINS
-        sync: false
+        value: "https://dhanushnayee.github.io"
       - key: AUTH_COOKIE_DOMAIN
-        sync: false
+        value: ""
       - key: EMAIL_PROVIDER
         value: "smtp"
       - key: EMAIL_BACKEND

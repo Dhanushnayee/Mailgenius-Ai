@@ -144,10 +144,22 @@ def revoke_all_user_refresh_tokens(user):
     return len(tokens_to_blacklist)
 
 
+def _normalize_samesite(raw_value):
+    cleaned = str(raw_value or "").strip().lower()
+    if cleaned == "none":
+        return "None"
+    if cleaned == "strict":
+        return "Strict"
+    return "Lax"
+
+
 def set_auth_cookies(response, *, access_token, refresh_token, remember_me=False):
     """Attach HttpOnly JWT access and refresh cookies using centralized security settings."""
+    samesite = _normalize_samesite(getattr(settings, "AUTH_COOKIE_SAMESITE", "Lax"))
     secure = bool(getattr(settings, "AUTH_COOKIE_SECURE", not settings.DEBUG))
-    samesite = getattr(settings, "AUTH_COOKIE_SAMESITE", "Lax")
+    # Browsers reject SameSite=None cookies unless Secure is also set.
+    if samesite == "None":
+        secure = True
     domain = getattr(settings, "AUTH_COOKIE_DOMAIN", None)
 
     access_name = getattr(settings, "AUTH_ACCESS_COOKIE_NAME", "mg_access_token")
@@ -185,7 +197,7 @@ def set_auth_cookies(response, *, access_token, refresh_token, remember_me=False
 def clear_auth_cookies(response):
     """Expire and remove both HttpOnly JWT authentication cookies."""
     domain = getattr(settings, "AUTH_COOKIE_DOMAIN", None)
-    samesite = getattr(settings, "AUTH_COOKIE_SAMESITE", "Lax")
+    samesite = _normalize_samesite(getattr(settings, "AUTH_COOKIE_SAMESITE", "Lax"))
     access_name = getattr(settings, "AUTH_ACCESS_COOKIE_NAME", "mg_access_token")
     refresh_name = getattr(settings, "AUTH_REFRESH_COOKIE_NAME", "mg_refresh_token")
     access_path = getattr(settings, "AUTH_ACCESS_COOKIE_PATH", "/")
@@ -193,3 +205,7 @@ def clear_auth_cookies(response):
 
     response.delete_cookie(key=access_name, path=access_path, domain=domain, samesite=samesite)
     response.delete_cookie(key=refresh_name, path=refresh_path, domain=domain, samesite=samesite)
+    if samesite == "None":
+        response.cookies[access_name]["secure"] = True
+        response.cookies[refresh_name]["secure"] = True
+

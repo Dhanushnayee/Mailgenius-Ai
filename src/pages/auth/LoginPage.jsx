@@ -29,7 +29,7 @@ export default function LoginPage() {
   useDocumentTitle('Sign in');
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, demoLogin } = useAuth();
+  const { login, demoLogin, sessionError = '', clearSessionError } = useAuth();
   const { showToast } = useToast();
 
   const [email, setEmail] = useState(location.state?.email || '');
@@ -159,6 +159,7 @@ export default function LoginPage() {
     setFieldErrors({});
     setFormError('');
     setUnverifiedEmail('');
+    clearSessionError?.();
 
     const normalized = normalizeEmail(email);
     try {
@@ -202,6 +203,7 @@ export default function LoginPage() {
     setFieldErrors({});
     setFormError('');
     setUnverifiedEmail('');
+    clearSessionError?.();
 
     try {
       const payload = isAdminDemo
@@ -241,7 +243,7 @@ export default function LoginPage() {
 
           <AuthStatusBanner
             variant="error"
-            message={formError}
+            message={formError || sessionError}
             action={
               unverifiedEmail ? (
                 <Button
@@ -280,6 +282,9 @@ export default function LoginPage() {
               if (formError) {
                 setFormError('');
                 setUnverifiedEmail('');
+              }
+              if (sessionError) {
+                clearSessionError?.();
               }
             }}
             error={fieldErrors.email}

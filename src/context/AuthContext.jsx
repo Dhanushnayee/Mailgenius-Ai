@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AuthContext } from '@/context/contexts';
 import { setUnauthorizedHandler } from '@/services/apiClient';
 import { authService } from '@/services/authService';
@@ -50,6 +50,13 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
   const [user, setUser] = useState(null);
   const [status, setStatus] = useState(skipInitialCheck ? 'unauthenticated' : 'loading');
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
+  const [sessionError, setSessionError] = useState('');
+  const authEpochRef = useRef(0);
+  const lastLoginAtRef = useRef(0);
+
+  const clearSessionError = useCallback(() => {
+    setSessionError('');
+  }, []);
 
   const clearSessionState = useCallback(() => {
     setUser(null);
@@ -57,9 +64,12 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
   }, []);
 
   const clearLocalSession = useCallback(() => {
+    authEpochRef.current += 1;
+    lastLoginAtRef.current = 0;
     setUser(null);
     setStatus('unauthenticated');
     setPendingVerificationEmail('');
+    setSessionError('');
     queryClient.clear();
   }, []);
 
@@ -97,6 +107,13 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      authEpochRef.current += 1;
+      if (lastLoginAtRef.current > 0 && Date.now() - lastLoginAtRef.current < 10000) {
+        setSessionError(
+          'Your browser did not persist cross-site session cookies. Allow third-party cookies for this site or deploy the frontend and API on the same site.',
+        );
+      }
+      lastLoginAtRef.current = 0;
       setUser(null);
       setStatus('unauthenticated');
       queryClient.clear();
@@ -109,10 +126,11 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
       return undefined;
     }
     let active = true;
+    const checkEpoch = authEpochRef.current;
     (async () => {
       try {
         const payload = await authService.getCurrentUser();
-        if (!active) {
+        if (!active || authEpochRef.current !== checkEpoch) {
           return;
         }
         const nextUser = payload?.data?.user ?? null;
@@ -124,7 +142,7 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
           setStatus('unauthenticated');
         }
       } catch {
-        if (!active) {
+        if (!active || authEpochRef.current !== checkEpoch) {
           return;
         }
         setUser(null);
@@ -151,6 +169,9 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
     const payload = await authService.verifyEmail({ email, otp });
     const verifiedUser = payload?.data?.user ?? null;
     if (verifiedUser) {
+      authEpochRef.current += 1;
+      lastLoginAtRef.current = Date.now();
+      setSessionError('');
       setUser(verifiedUser);
       setStatus('authenticated');
       setPendingVerificationEmail('');
@@ -167,6 +188,9 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
       const payload = await authService.login({ email, password, rememberMe });
       const authenticatedUser = payload?.data?.user ?? null;
       if (authenticatedUser) {
+        authEpochRef.current += 1;
+        lastLoginAtRef.current = Date.now();
+        setSessionError('');
         setUser(authenticatedUser);
         setStatus('authenticated');
         setPendingVerificationEmail('');
@@ -191,6 +215,9 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
         : await authService.demoLogin();
       const authenticatedUser = payload?.data?.user ?? null;
       if (authenticatedUser) {
+        authEpochRef.current += 1;
+        lastLoginAtRef.current = Date.now();
+        setSessionError('');
         setUser(authenticatedUser);
         setStatus('authenticated');
         setPendingVerificationEmail('');
@@ -200,6 +227,9 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
       const isNetworkUnreachable = err?.status === 0 || err?.status === undefined;
       if (isNetworkUnreachable && getDemoEnvConfig().allowOfflinePreview) {
         const previewUser = isAdminDemo ? DEMO_PREVIEW_ADMIN : DEMO_PREVIEW_USER;
+        authEpochRef.current += 1;
+        lastLoginAtRef.current = 0;
+        setSessionError('');
         setUser(previewUser);
         setStatus('authenticated');
         setPendingVerificationEmail('');
@@ -220,6 +250,8 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
   }, []);
 
   const logout = useCallback(async () => {
+    authEpochRef.current += 1;
+    lastLoginAtRef.current = 0;
     try {
       await authService.logout();
     } catch {
@@ -228,6 +260,7 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
       setUser(null);
       setStatus('unauthenticated');
       setPendingVerificationEmail('');
+      setSessionError('');
       queryClient.clear();
     }
   }, []);
@@ -244,8 +277,11 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
         newPassword,
         confirmPassword,
       });
+      authEpochRef.current += 1;
+      lastLoginAtRef.current = 0;
       setUser(null);
       setStatus('unauthenticated');
+      setSessionError('');
       return payload;
     },
     [],
@@ -266,6 +302,8 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
       ),
       pendingVerificationEmail,
       setPendingVerificationEmail,
+      sessionError,
+      clearSessionError,
       refreshCurrentUser,
       updateAuthUser,
       clearLocalSession,
@@ -282,6 +320,8 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
       user,
       status,
       pendingVerificationEmail,
+      sessionError,
+      clearSessionError,
       refreshCurrentUser,
       updateAuthUser,
       clearLocalSession,

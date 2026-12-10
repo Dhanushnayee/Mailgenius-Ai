@@ -34,6 +34,38 @@ let inMemoryCsrfToken = null;
 let csrfPromise = null;
 let refreshPromise = null;
 let onSessionExpiredCallback = null;
+let authSessionEpoch = 0;
+let failedRefreshEpoch = null;
+let lastRefreshError = null;
+let notifiedExpiredEpoch = null;
+
+const AUTH_STATE_ESTABLISHING_PATHS = [
+  '/auth/demo-login/',
+  '/auth/login/',
+  '/auth/verify-email/',
+  '/auth/refresh/',
+  '/auth/me/',
+];
+
+function markAuthenticatedEpoch(url = '') {
+  if (AUTH_STATE_ESTABLISHING_PATHS.some((path) => url.includes(path))) {
+    authSessionEpoch += 1;
+    failedRefreshEpoch = null;
+    lastRefreshError = null;
+    notifiedExpiredEpoch = null;
+  }
+}
+
+function setHeaderValue(config, name, value) {
+  if (!config.headers) {
+    config.headers = {};
+  }
+  if (typeof config.headers.set === 'function') {
+    config.headers.set(name, value);
+  } else {
+    config.headers[name] = value;
+  }
+}
 
 /**
  * Read a non-HttpOnly browser cookie value by name (used for same-origin Django csrftoken).
@@ -55,6 +87,11 @@ export function readCookie(name) {
 
 export function setCsrfToken(token) {
   inMemoryCsrfToken = token || null;
+  if (token) {
+    failedRefreshEpoch = null;
+    lastRefreshError = null;
+    notifiedExpiredEpoch = null;
+  }
 }
 
 export function clearCsrfToken() {
@@ -155,8 +192,7 @@ apiClient.interceptors.request.use(async (config) => {
       }
     }
     if (token) {
-      config.headers = config.headers || {};
-      config.headers['X-CSRFToken'] = token;
+      setHeaderValue(config, 'X-CSRFToken', token);
     }
   }
   return config;
@@ -166,7 +202,11 @@ apiClient.interceptors.request.use(async (config) => {
  * Shared single-flight refresh request preventing duplicate concurrent rotation attempts.
  */
 export async function triggerTokenRefresh() {
+  if (failedRefreshEpoch === authSessionEpoch && lastRefreshError) {
+    throw lastRefreshError;
+  }
   if (!refreshPromise) {
+    const attemptEpoch = authSessionEpoch;
     refreshPromise = (async () => {
       try {
         await ensureCsrfToken();
@@ -177,7 +217,15 @@ export async function triggerTokenRefresh() {
         if (freshCsrf) {
           inMemoryCsrfToken = freshCsrf;
         }
+        failedRefreshEpoch = null;
+        lastRefreshError = null;
+        notifiedExpiredEpoch = null;
         return response?.data?.data?.user ?? null;
+      } catch (err) {
+        failedRefreshEpoch = attemptEpoch;
+        lastRefreshError = err;
+        inMemoryCsrfToken = null;
+        throw err;
       } finally {
         refreshPromise = null;
       }
@@ -192,6 +240,7 @@ apiClient.interceptors.response.use(
     if (typeof rotatedCsrf === 'string' && rotatedCsrf.length > 0) {
       inMemoryCsrfToken = rotatedCsrf;
     }
+    markAuthenticatedEpoch(response?.config?.url || '');
     return response;
   },
   async (error) => {
@@ -210,7 +259,8 @@ apiClient.interceptors.response.use(
         await triggerTokenRefresh();
         return apiClient(originalRequest);
       } catch (refreshError) {
-        if (onSessionExpiredCallback) {
+        if (onSessionExpiredCallback && notifiedExpiredEpoch !== authSessionEpoch) {
+          notifiedExpiredEpoch = authSessionEpoch;
           onSessionExpiredCallback();
         }
         return Promise.reject(normalizeApiError(refreshError));
@@ -226,6 +276,10 @@ export function resetRefreshStateForTests() {
   csrfPromise = null;
   inMemoryCsrfToken = null;
   onSessionExpiredCallback = null;
+  authSessionEpoch = 0;
+  failedRefreshEpoch = null;
+  lastRefreshError = null;
+  notifiedExpiredEpoch = null;
 }
 
 export default apiClient;

@@ -1512,3 +1512,242 @@ class SecurityAuditHardeningIntegrationTests(TestCase):
         self.assertEqual(entry.metadata["nested"], {"field": "timezone"})
         self.assertEqual(entry.metadata["items"], [{"name": "ok"}])
 
+
+@override_settings(
+    AUTH_COOKIE_SAMESITE="None",
+    AUTH_COOKIE_SECURE=True,
+    SESSION_COOKIE_SAMESITE="None",
+    SESSION_COOKIE_SECURE=True,
+    CSRF_COOKIE_SAMESITE="None",
+    CSRF_COOKIE_SECURE=True,
+    CSRF_COOKIE_HTTPONLY=False,
+    CSRF_COOKIE_PATH="/",
+    CORS_ALLOW_CREDENTIALS=True,
+    CORS_ALLOWED_ORIGINS=["https://dhanushnayee.github.io"],
+    CSRF_TRUSTED_ORIGINS=["https://dhanushnayee.github.io"],
+    DEMO_ACCOUNT_ENABLED=True,
+    DEMO_LOGIN_ENABLED=True,
+    DEMO_USER_EMAIL="demo@mailgenius.ai",
+    DEMO_USER_PASSWORD="",
+    REST_FRAMEWORK=RELAXED_THROTTLES,
+    **TEST_EMAIL_SETTINGS,
+)
+class CrossSiteProductionCookieAuthRegressionTests(TestCase):
+    """Regression suite for GitHub Pages -> Render cross-site HTTPS cookie persistence."""
+
+    FRONTEND_ORIGIN = "https://dhanushnayee.github.io"
+    FRONTEND_REFERER = "https://dhanushnayee.github.io/"
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def _assert_cross_site_cookie_attrs(self, cookies):
+        self.assertIn("mg_access_token", cookies)
+        self.assertIn("mg_refresh_token", cookies)
+        self.assertIn("csrftoken", cookies)
+
+        access_cookie = cookies["mg_access_token"]
+        self.assertEqual(access_cookie["samesite"], "None")
+        self.assertTrue(access_cookie["secure"])
+        self.assertTrue(access_cookie["httponly"])
+        self.assertEqual(access_cookie["path"], "/")
+
+        refresh_cookie = cookies["mg_refresh_token"]
+        self.assertEqual(refresh_cookie["samesite"], "None")
+        self.assertTrue(refresh_cookie["secure"])
+        self.assertTrue(refresh_cookie["httponly"])
+        self.assertEqual(refresh_cookie["path"], "/api/v1/auth/")
+
+        csrf_cookie = cookies["csrftoken"]
+        self.assertEqual(csrf_cookie["samesite"], "None")
+        self.assertTrue(csrf_cookie["secure"])
+        self.assertFalse(csrf_cookie["httponly"])
+        self.assertEqual(csrf_cookie["path"], "/")
+
+    def test_cross_site_demo_login_persists_me_profile_preferences_refresh_csrf_and_logout(self):
+        # Unauthenticated clients cannot access protected endpoints
+        for protected_url in (
+            "/api/v1/auth/me/",
+            "/api/v1/profile/",
+            "/api/v1/preferences/",
+        ):
+            unauth_res = self.client.get(
+                protected_url,
+                secure=True,
+                HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            )
+            self.assertEqual(unauth_res.status_code, 401)
+
+        # Demo login returns 200 and sets SameSite=None; Secure cookies with exact paths
+        login_res = self.client.post(
+            "/api/v1/auth/demo-login/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            HTTP_REFERER=self.FRONTEND_REFERER,
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(
+            login_res.headers.get("Access-Control-Allow-Origin"),
+            self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(
+            login_res.headers.get("Access-Control-Allow-Credentials"),
+            "true",
+        )
+        self._assert_cross_site_cookie_attrs(login_res.cookies)
+        csrf_token = login_res.json()["data"]["csrf_token"]
+        self.assertTrue(csrf_token)
+
+        # Authenticated /me/, /profile/, and /preferences/ succeed over cross-site HTTPS
+        me_res = self.client.get(
+            "/api/v1/auth/me/",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(me_res.status_code, 200)
+        self.assertEqual(me_res.json()["data"]["user"]["email"], "demo@mailgenius.ai")
+
+        profile_res = self.client.get(
+            "/api/v1/profile/",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(profile_res.status_code, 200)
+
+        prefs_res = self.client.get(
+            "/api/v1/preferences/",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(prefs_res.status_code, 200)
+
+        # CSRF protection remains strictly enforced on unsafe cookie-backed requests
+        csrf_rejected = self.client.patch(
+            "/api/v1/preferences/",
+            {"default_email_tone": "casual"},
+            format="json",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            HTTP_REFERER=self.FRONTEND_REFERER,
+        )
+        self.assertEqual(csrf_rejected.status_code, 403)
+
+        refresh_without_csrf = self.client.post(
+            "/api/v1/auth/refresh/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            HTTP_REFERER=self.FRONTEND_REFERER,
+        )
+        self.assertEqual(refresh_without_csrf.status_code, 403)
+
+        # Simulate expired access token while refresh cookie remains valid -> refresh rotates cookies
+        self.client.cookies["mg_access_token"] = "expired.jwt.token"
+        expired_me = self.client.get(
+            "/api/v1/auth/me/",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(expired_me.status_code, 401)
+
+        refresh_res = self.client.post(
+            "/api/v1/auth/refresh/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            HTTP_REFERER=self.FRONTEND_REFERER,
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(refresh_res.status_code, 200)
+        self._assert_cross_site_cookie_attrs(refresh_res.cookies)
+        rotated_csrf = refresh_res.json()["data"]["csrf_token"]
+
+        me_after_refresh = self.client.get(
+            "/api/v1/auth/me/",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(me_after_refresh.status_code, 200)
+
+        # Logout clears auth cookies with matching cross-site SameSite=None and paths
+        logout_res = self.client.post(
+            "/api/v1/auth/logout/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            HTTP_REFERER=self.FRONTEND_REFERER,
+            HTTP_X_CSRFTOKEN=rotated_csrf,
+        )
+        self.assertEqual(logout_res.status_code, 200)
+        self.assertEqual(logout_res.cookies["mg_access_token"].value, "")
+        self.assertEqual(logout_res.cookies["mg_access_token"]["path"], "/")
+        self.assertEqual(logout_res.cookies["mg_access_token"]["samesite"], "None")
+        self.assertEqual(logout_res.cookies["mg_refresh_token"].value, "")
+        self.assertEqual(logout_res.cookies["mg_refresh_token"]["path"], "/api/v1/auth/")
+        self.assertEqual(logout_res.cookies["mg_refresh_token"]["samesite"], "None")
+
+        after_logout = self.client.get(
+            "/api/v1/auth/me/",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+        )
+        self.assertEqual(after_logout.status_code, 401)
+
+    def test_cross_site_normal_email_password_login_preserves_session_and_cookies(self):
+        User.objects.create_user(
+            email="verified.prod@example.com",
+            password=STRONG_PASSWORD,
+            first_name="Verified",
+            last_name="User",
+            is_active=True,
+            is_email_verified=True,
+            email_verified_at=timezone.now(),
+        )
+
+        login_res = self.client.post(
+            "/api/v1/auth/login/",
+            {
+                "email": "verified.prod@example.com",
+                "password": STRONG_PASSWORD,
+                "remember_me": True,
+            },
+            format="json",
+            secure=True,
+            HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            HTTP_REFERER=self.FRONTEND_REFERER,
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self._assert_cross_site_cookie_attrs(login_res.cookies)
+
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/auth/me/",
+                secure=True,
+                HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/profile/",
+                secure=True,
+                HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/preferences/",
+                secure=True,
+                HTTP_ORIGIN=self.FRONTEND_ORIGIN,
+            ).status_code,
+            200,
+        )
+
+

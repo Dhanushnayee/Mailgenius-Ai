@@ -740,5 +740,180 @@ describe('Demo Admin Account Login on LoginPage', () => {
       resetRefreshStateForTests();
     }
   });
+
+  it('enforces withCredentials, deduplicates concurrent 401 refresh storms, rotates CSRF, and logs no secrets', async () => {
+    const { setUnauthorizedHandler } = await import('@/services/apiClient');
+    const { profileService } = await import('@/services/profileService');
+
+    resetRefreshStateForTests();
+    clearCsrfToken();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+
+    expect(apiClient.defaults.withCredentials).toBe(true);
+
+    const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const unauthorizedSpy = vi.fn();
+    setUnauthorizedHandler(unauthorizedSpy);
+
+    const originalAdapter = apiClient.defaults.adapter;
+    const calls = [];
+    let allowRefresh = true;
+
+    apiClient.defaults.adapter = async (config) => {
+      calls.push({
+        method: config.method,
+        url: config.url,
+        withCredentials: config.withCredentials,
+        csrf: config.headers?.['X-CSRFToken'] || config.headers?.get?.('X-CSRFToken') || null,
+      });
+
+      if (config.url === '/auth/csrf/') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { success: true, data: { csrf_token: 'csrf-initial-1' } },
+        };
+      }
+      if (config.url === '/auth/refresh/') {
+        if (!allowRefresh) {
+          throw {
+            isAxiosError: true,
+            config,
+            response: {
+              status: 401,
+              data: { success: false, message: 'Refresh expired', errors: { code: 'INVALID_REFRESH_TOKEN' } },
+            },
+          };
+        }
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: {
+            success: true,
+            data: { user: { id: 'u-demo' }, csrf_token: 'csrf-rotated-2' },
+          },
+        };
+      }
+      if (config.url === '/profile/' && !config._retry) {
+        throw {
+          isAxiosError: true,
+          config,
+          response: { status: 401, data: { success: false, message: 'Expired access' } },
+        };
+      }
+      if (config.url === '/preferences/' && !allowRefresh) {
+        throw {
+          isAxiosError: true,
+          config,
+          response: { status: 401, data: { success: false, message: 'Expired access' } },
+        };
+      }
+      return {
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+        data: { success: true, data: { profile: { id: 'p-1' }, preferences: { theme: 'light' } } },
+      };
+    };
+
+    try {
+      // 1. Expired access token triggers a single refresh, rotates CSRF, and retries profile request cleanly
+      const profileRes = await profileService.getProfile();
+      expect(profileRes.data.profile.id).toBe('p-1');
+      expect(getCsrfToken()).toBe('csrf-rotated-2');
+      expect(calls.every((c) => c.withCredentials === true)).toBe(true);
+      expect(calls.filter((c) => c.url === '/auth/refresh/')).toHaveLength(1);
+
+      // 2. Subsequent unsafe request carries the rotated CSRF token
+      await authService.logout();
+      const logoutCall = calls.find((c) => c.url === '/auth/logout/');
+      expect(logoutCall.csrf).toBe('csrf-rotated-2');
+      expect(logoutCall.withCredentials).toBe(true);
+
+      // 3. When refresh fails with 401 across concurrent/sequential requests, never loop and invoke unauthorized once
+      allowRefresh = false;
+      await expect(profileService.getProfile()).rejects.toMatchObject({ status: 401 });
+      await expect(profileService.getPreferences()).rejects.toMatchObject({ status: 401 });
+      expect(calls.filter((c) => c.url === '/auth/refresh/')).toHaveLength(2);
+      expect(unauthorizedSpy).toHaveBeenCalledTimes(1);
+
+      expect(JSON.stringify(window.localStorage)).not.toContain('mg_access_token');
+      expect(JSON.stringify(window.localStorage)).not.toContain('mg_refresh_token');
+      expect(consoleSpy).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    } finally {
+      apiClient.defaults.adapter = originalAdapter;
+      resetRefreshStateForTests();
+      consoleSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it('prevents stale mount /auth/me/ failure from overwriting an in-flight demoLogin session', async () => {
+    let rejectInitialMe;
+    vi.spyOn(authService, 'getCurrentUser').mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectInitialMe = reject;
+        }),
+    );
+    vi.spyOn(authService, 'getDemoConfig').mockResolvedValue({
+      success: true,
+      data: { enabled: true, account_ready: true, admin_enabled: false },
+    });
+    vi.spyOn(authService, 'demoLogin').mockResolvedValue({
+      success: true,
+      data: {
+        user: {
+          id: 'u-demo',
+          email: 'demo@mailgenius.ai',
+          full_name: 'Maya Lin',
+          role: 'professional',
+          is_staff: false,
+          is_active: true,
+          is_email_verified: true,
+          onboarding_completed: true,
+        },
+      },
+    });
+
+    let capturedAuth = null;
+    function Harness() {
+      return (
+        <AuthContext.Consumer>
+          {(ctx) => {
+            capturedAuth = ctx;
+            return <div>{ctx.status}</div>;
+          }}
+        </AuthContext.Consumer>
+      );
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <Harness />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText('loading')).toBeInTheDocument();
+    await capturedAuth.demoLogin();
+    expect(await screen.findByText('authenticated')).toBeInTheDocument();
+
+    // Now the stale initial /auth/me/ rejects; authenticated demo session must remain intact
+    rejectInitialMe({ status: 401, message: 'Unauthorized' });
+    await waitFor(() => {
+      expect(screen.getByText('authenticated')).toBeInTheDocument();
+    });
+    expect(capturedAuth.user?.email).toBe('demo@mailgenius.ai');
+  });
 });
 

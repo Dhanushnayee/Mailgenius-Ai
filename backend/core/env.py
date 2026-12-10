@@ -91,6 +91,93 @@ def get_env_origin_list(name, default=""):
     return origins
 
 
+_COOKIE_SAMESITE_MAP = {
+    "none": "None",
+    "lax": "Lax",
+    "strict": "Strict",
+}
+
+_MULTI_LABEL_PUBLIC_SUFFIXES = frozenset(
+    {
+        "github.io",
+        "onrender.com",
+        "vercel.app",
+        "pages.dev",
+        "netlify.app",
+        "herokuapp.com",
+        "cloudfront.net",
+        "azurewebsites.net",
+        "appspot.com",
+        "run.app",
+        "co.uk",
+        "org.uk",
+        "com.au",
+        "co.in",
+    }
+)
+
+
+def normalize_cookie_samesite(raw_value, *, default="None"):
+    """Normalize cookie SameSite attribute while rejecting invalid values."""
+    cleaned = str(raw_value or "").strip()
+    if not cleaned:
+        cleaned = str(default or "None").strip()
+    normalized = _COOKIE_SAMESITE_MAP.get(cleaned.lower())
+    if normalized is None:
+        raise ImproperlyConfigured(
+            "AUTH_COOKIE_SAMESITE must be one of 'None', 'Lax', or 'Strict'."
+        )
+    return normalized
+
+
+def merge_origin_into_list(origins, candidate_origin):
+    """Return a deduplicated list of origins including normalized candidate_origin when valid."""
+    result = []
+    seen = set()
+    for item in list(origins or []) + ([candidate_origin] if candidate_origin else []):
+        normalized = normalize_origin(item)
+        if normalized and "*" not in normalized and normalized not in seen:
+            parsed = urlparse(normalized)
+            if parsed.scheme in {"http", "https"} and parsed.netloc:
+                seen.add(normalized)
+                result.append(normalized)
+    return result
+
+
+def _extract_site_key(hostname):
+    host = str(hostname or "").strip().lower().lstrip(".")
+    if not host or host == "*":
+        return ""
+    parts = host.split(".")
+    if len(parts) <= 2:
+        return host
+    last_two = ".".join(parts[-2:])
+    if last_two in _MULTI_LABEL_PUBLIC_SUFFIXES and len(parts) >= 3:
+        return ".".join(parts[-3:])
+    return last_two
+
+
+def has_cross_site_origins(allowed_hosts, cors_origins):
+    """Return True when any CORS origin lives on a different registrable site than ALLOWED_HOSTS."""
+    backend_sites = set()
+    for host in allowed_hosts or []:
+        raw_host = str(host or "").strip().split(":", 1)[0]
+        site = _extract_site_key(raw_host)
+        if site:
+            backend_sites.add(site)
+
+    if not backend_sites:
+        return False
+
+    for origin in cors_origins or []:
+        parsed = urlparse(str(origin or "").strip())
+        origin_site = _extract_site_key(parsed.hostname)
+        if origin_site and origin_site not in backend_sites:
+            return True
+    return False
+
+
+
 def validate_production_secret_key(secret_key):
     if secret_key in _INSECURE_PLACEHOLDERS or len(secret_key) < 32:
         raise ImproperlyConfigured(
