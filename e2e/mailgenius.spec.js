@@ -53,8 +53,8 @@ test.describe('Public routes, authentication guards, and security checks', () =>
     page,
   }) => {
     await page.goto('/login');
-    await expect(page.getByLabel('Email address', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
+    await expect(page.getByLabel(/^Email address\s*\*?$/i)).toBeVisible();
+    await expect(page.getByLabel(/^Password\s*\*?$/i)).toBeVisible();
     await expect(page.getByRole('button', { name: /sign in/i })).toBeVisible();
   });
 
