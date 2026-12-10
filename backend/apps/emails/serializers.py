@@ -179,7 +179,7 @@ class EmailDraftWriteSerializer(serializers.Serializer):
     )
     body_html = serializers.CharField(required=False, allow_blank=True)
     status = serializers.ChoiceField(
-        choices=[(s, DraftStatus(s).label) for s in USER_EDITABLE_DRAFT_STATUSES],
+        choices=USER_EDITABLE_DRAFT_STATUSES,
         required=False,
         default=DraftStatus.DRAFT,
     )

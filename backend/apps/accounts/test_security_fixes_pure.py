@@ -178,6 +178,13 @@ class CIConfigAndPlaywrightWiringPureTests(unittest.TestCase):
         self.assertIn("is_user_account_eligible", authn_src)
         self.assertIn("sanitize_audit_metadata", audit_src)
 
+    def test_email_draft_serializer_uses_user_editable_choices_tuples_directly(self):
+        emails_serializers = (
+            BACKEND_ROOT / "apps" / "emails" / "serializers.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("choices=USER_EDITABLE_DRAFT_STATUSES", emails_serializers)
+        self.assertNotIn("DraftStatus(s)", emails_serializers)
+
 
 if __name__ == "__main__":
     unittest.main()
