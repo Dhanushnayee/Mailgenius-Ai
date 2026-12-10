@@ -45,7 +45,7 @@ class WritingImprovementAPITests(APITestCase):
         return WritingImprovementService(ai_service=AIService(provider=provider))
 
     def test_requires_authentication_and_verified_account(self):
-        url = reverse("ai_engine:writing-rewrite")
+        url = reverse("api_v1:ai_engine:writing-rewrite")
         resp = self.client.post(url, {"email_text": "Hello team, checking in."}, format="json")
         self.assertEqual(resp.status_code, status.HTTP_401_UNAUTHORIZED)
 
@@ -60,18 +60,18 @@ class WritingImprovementAPITests(APITestCase):
         sample = "Hi Sam, please send the May 3 invoice ($1,800) when you get a chance."
 
         cases = [
-            ("ai_engine:writing-rewrite", {"email_text": sample, "objective": "confident"}),
-            ("ai_engine:writing-grammar", {"email_text": sample, "mode": "grammar_punctuation"}),
+            ("api_v1:ai_engine:writing-rewrite", {"email_text": sample, "objective": "confident"}),
+            ("api_v1:ai_engine:writing-grammar", {"email_text": sample, "mode": "grammar_punctuation"}),
             (
-                "ai_engine:writing-tone",
+                "api_v1:ai_engine:writing-tone",
                 {"email_text": sample, "target_tone": "diplomatic", "tone_intensity": "subtle"},
             ),
             (
-                "ai_engine:writing-shorten",
+                "api_v1:ai_engine:writing-shorten",
                 {"email_text": sample, "mode": "shorter_25", "preserve_tone": "polite"},
             ),
-            ("ai_engine:writing-expand", {"email_text": sample, "mode": "professional_details"}),
-            ("ai_engine:writing-improve", {"email_text": sample, "action": "improve_clarity"}),
+            ("api_v1:ai_engine:writing-expand", {"email_text": sample, "mode": "professional_details"}),
+            ("api_v1:ai_engine:writing-improve", {"email_text": sample, "action": "improve_clarity"}),
         ]
 
         for route_name, body in cases:
@@ -99,21 +99,21 @@ class WritingImprovementAPITests(APITestCase):
         self.client.force_authenticate(user=self.user)
 
         empty_resp = self.client.post(
-            reverse("ai_engine:writing-rewrite"),
+            reverse("api_v1:ai_engine:writing-rewrite"),
             {"email_text": ""},
             format="json",
         )
         self.assertEqual(empty_resp.status_code, status.HTTP_400_BAD_REQUEST)
 
         bad_tone_resp = self.client.post(
-            reverse("ai_engine:writing-tone"),
+            reverse("api_v1:ai_engine:writing-tone"),
             {"email_text": "Please share the updated deck.", "target_tone": "angry"},
             format="json",
         )
         self.assertEqual(bad_tone_resp.status_code, status.HTTP_400_BAD_REQUEST)
 
         bad_action_resp = self.client.post(
-            reverse("ai_engine:writing-improve"),
+            reverse("api_v1:ai_engine:writing-improve"),
             {"email_text": "Please share the updated deck.", "action": "summarize"},
             format="json",
         )
@@ -121,7 +121,7 @@ class WritingImprovementAPITests(APITestCase):
 
     def test_provider_errors_map_to_safe_http_statuses(self):
         self.client.force_authenticate(user=self.user)
-        url = reverse("ai_engine:writing-rewrite")
+        url = reverse("api_v1:ai_engine:writing-rewrite")
         body = {"email_text": "Please confirm Tuesday's onboarding call."}
 
         with patch(
@@ -165,26 +165,26 @@ class WritingImprovementAPITests(APITestCase):
             return_value=self._service_factory(),
         ):
             create_resp = self.client.post(
-                reverse("ai_engine:writing-grammar"),
+                reverse("api_v1:ai_engine:writing-grammar"),
                 {"email_text": "I has sent the documents yesterday.", "mode": "grammar_only"},
                 format="json",
             )
             record_id = create_resp.data["data"]["record_id"]
 
-        list_resp = self.client.get(reverse("ai_engine:writing-history-list") + "?operation=grammar")
+        list_resp = self.client.get(reverse("api_v1:ai_engine:writing-history-list") + "?operation=grammar")
         self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(list_resp.data["data"]["results"]), 1)
+        self.assertEqual(len(list_resp.data["data"]["items"]), 1)
 
         detail_resp = self.client.get(
-            reverse("ai_engine:writing-history-detail", kwargs={"record_id": record_id})
+            reverse("api_v1:ai_engine:writing-history-detail", kwargs={"record_id": record_id})
         )
         self.assertEqual(detail_resp.status_code, status.HTTP_200_OK)
 
         # Cross-user access must return 404
         self.client.force_authenticate(user=self.other_user)
         foreign_detail = self.client.get(
-            reverse("ai_engine:writing-history-detail", kwargs={"record_id": record_id})
+            reverse("api_v1:ai_engine:writing-history-detail", kwargs={"record_id": record_id})
         )
         self.assertEqual(foreign_detail.status_code, status.HTTP_404_NOT_FOUND)
-        foreign_list = self.client.get(reverse("ai_engine:writing-history-list"))
-        self.assertEqual(len(foreign_list.data["data"]["results"]), 0)
+        foreign_list = self.client.get(reverse("api_v1:ai_engine:writing-history-list"))
+        self.assertEqual(len(foreign_list.data["data"]["items"]), 0)

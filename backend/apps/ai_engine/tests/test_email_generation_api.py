@@ -157,7 +157,7 @@ class AIEmailGenerationAPITests(APITestCase):
         self.client.force_authenticate(user=self.verified_user)
         list_res = self.client.get("/api/v1/ai/email/generation-history/?category=job_application")
         self.assertEqual(list_res.status_code, status.HTTP_200_OK)
-        ids = [item["id"] for item in list_res.data["data"]["results"]]
+        ids = [item["id"] for item in list_res.data["data"]["items"]]
         self.assertEqual(ids, [str(own_record.id)])
 
         own_detail = self.client.get(f"/api/v1/ai/email/generation-history/{own_record.id}/")

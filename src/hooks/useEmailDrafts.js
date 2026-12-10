@@ -59,15 +59,19 @@ export function useEmailDrafts({ initialStatus = 'all', pageSize = 20 } = {}) {
       }
 
       const data = payload?.data || {};
-      const items = Array.isArray(data.results) ? data.results : [];
-      const count = Number(data.count ?? items.length);
-      const totalPages = Math.max(1, Math.ceil(count / pageSize));
+      const items = Array.isArray(data.items)
+        ? data.items
+        : Array.isArray(data.results)
+          ? data.results
+          : [];
+      const count = Number(data.pagination?.total_items ?? data.count ?? items.length);
+      const totalPages = Number(data.pagination?.total_pages ?? Math.max(1, Math.ceil(count / pageSize)));
 
       setDrafts(items);
       setPagination({
         count,
-        page,
-        pageSize,
+        page: Number(data.pagination?.page ?? page),
+        pageSize: Number(data.pagination?.page_size ?? pageSize),
         totalPages,
         next: data.next ?? null,
         previous: data.previous ?? null,

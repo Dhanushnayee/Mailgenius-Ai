@@ -223,8 +223,8 @@ class ScheduledEmailPhase18Tests(Phase18BaseMixin, APITestCase):
 
         service = ScheduledEmailService(send_service=mock_sender)
         summary = service.run_due_batch(worker_id="test-worker", batch_size=10)
-        self.assertEqual(summary["claimed"], 1)
-        self.assertEqual(summary["sent"], 1)
+        self.assertEqual(summary["claimed_count"], 1)
+        self.assertEqual(summary["outcomes"].get("sent"), 1)
 
         sent_payload = mock_sender.send_message.call_args.kwargs["data"]
         self.assertEqual(
@@ -243,7 +243,8 @@ class ScheduledEmailPhase18Tests(Phase18BaseMixin, APITestCase):
         obj.save(update_fields=["scheduled_for_utc"])
 
         self.conn.connection_status = ConnectionStatus.REVOKED
-        self.conn.save(update_fields=["connection_status"])
+        self.conn.is_active = False
+        self.conn.save(update_fields=["connection_status", "is_active"])
         # Even if another active connection exists, worker must NOT switch!
         self._create_google_connection(self.user, "other-sender@gmail.com")
 
@@ -443,7 +444,7 @@ class AutomationAndNotificationPhase18Tests(Phase18BaseMixin, APITestCase):
         res = self.client.get("/api/v1/automations/templates/")
         self.assertEqual(res.status_code, 200)
         self.assertEqual(len(res.data["data"]["templates"]), 6)
-        triggers = res.data["data"]["capabilities"]["triggers"]
+        triggers = res.data["data"]["triggers"]
         push = [t for t in triggers if t["type"] == "gmail_realtime_push"][0]
         self.assertFalse(push["available"])
 

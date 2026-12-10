@@ -92,7 +92,7 @@ class GoogleOAuthService:
 
     def require_configured(self) -> dict:
         """Fail securely if Google OAuth or token encryption configuration is incomplete."""
-        is_prod = not bool(getattr(settings, "DEBUG", False))
+        is_prod = bool(getattr(settings, "IS_PRODUCTION_ENV", False))
         cfg = validate_google_oauth_config(
             enabled=bool(getattr(settings, "GOOGLE_OAUTH_ENABLED", False)),
             client_id=getattr(settings, "GOOGLE_CLIENT_ID", ""),

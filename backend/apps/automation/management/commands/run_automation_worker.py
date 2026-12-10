@@ -14,9 +14,16 @@ import time
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 
 from apps.automation.tasks import run_automation_tick
+
+
+def _safe_close_old_connections() -> None:
+    """Close stale connections only outside active transactions (safe inside Django TestCase)."""
+    if any(getattr(conn, "in_atomic_block", False) for conn in connections.all()):
+        return
+    close_old_connections()
 
 
 class Command(BaseCommand):
@@ -65,12 +72,12 @@ class Command(BaseCommand):
         signal.signal(signal.SIGTERM, self._handle_signal)
 
         if run_once:
-            close_old_connections()
+            _safe_close_old_connections()
             try:
                 summary = run_automation_tick(batch_size=batch_size, worker_id=worker_id)
                 self.stdout.write(json.dumps(summary, default=str))
             finally:
-                close_old_connections()
+                _safe_close_old_connections()
             return
 
         self.stdout.write(
@@ -79,7 +86,7 @@ class Command(BaseCommand):
             )
         )
         while not self._stop_requested:
-            close_old_connections()
+            _safe_close_old_connections()
             try:
                 summary = run_automation_tick(batch_size=batch_size, worker_id=worker_id)
                 claimed = summary["scheduled_emails"].get("claimed_count", 0)
@@ -92,7 +99,7 @@ class Command(BaseCommand):
                     self.style.ERROR(f"Worker tick error ({type(exc).__name__}); retrying after sleep.")
                 )
             finally:
-                close_old_connections()
+                _safe_close_old_connections()
             for _ in range(poll_seconds):
                 if self._stop_requested:
                     break

@@ -29,8 +29,13 @@ export function useAIGenerationHistory({ autoFetch = true, pageSize = 8 } = {}) 
           categoryGroup: nextCategoryGroup,
         });
         const data = response?.data || {};
-        setItems(Array.isArray(data.results) ? data.results : []);
-        setCount(Number(data.count) || 0);
+        const rows = Array.isArray(data.items)
+          ? data.items
+          : Array.isArray(data.results)
+            ? data.results
+            : [];
+        setItems(rows);
+        setCount(Number(data.pagination?.total_items ?? data.count ?? rows.length) || 0);
       } catch (err) {
         setError(err?.message || 'Unable to load generation history.');
       } finally {

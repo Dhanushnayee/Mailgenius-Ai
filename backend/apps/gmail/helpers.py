@@ -321,17 +321,25 @@ def parse_internal_date_ms(internal_date_raw) -> tuple[int, datetime | None]:
         return 0, None
 
 
-def clamp_pagination(page_raw, page_size_raw) -> tuple[int, int]:
+def clamp_pagination(
+    page_raw,
+    page_size_raw,
+    *,
+    max_size: int = MAX_PAGE_SIZE,
+    default_size: int = DEFAULT_PAGE_SIZE,
+) -> tuple[int, int]:
     """Clamp pagination inputs safely to bounded limits."""
+    effective_max = max(MIN_PAGE_SIZE, min(int(max_size or MAX_PAGE_SIZE), MAX_PAGE_SIZE))
+    effective_default = max(MIN_PAGE_SIZE, min(int(default_size or DEFAULT_PAGE_SIZE), effective_max))
     try:
         page = max(1, int(page_raw or 1))
     except (TypeError, ValueError):
         page = 1
     try:
-        page_size = int(page_size_raw or DEFAULT_PAGE_SIZE)
+        page_size = int(page_size_raw or effective_default)
     except (TypeError, ValueError):
-        page_size = DEFAULT_PAGE_SIZE
-    page_size = max(MIN_PAGE_SIZE, min(page_size, MAX_PAGE_SIZE))
+        page_size = effective_default
+    page_size = max(MIN_PAGE_SIZE, min(page_size, effective_max))
     return page, page_size
 
 

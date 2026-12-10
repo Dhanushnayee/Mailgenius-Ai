@@ -518,7 +518,7 @@ class Phase16GmailSendingAPITests(APITestCase):
         detail_resp = self.client.get(f"/api/v1/gmail/sent/{sent_attempt.id}/")
         self.assertEqual(detail_resp.status_code, status.HTTP_200_OK)
         self.assertEqual(
-            detail_resp.data["data"]["bcc_recipients"], ["private-bcc@example.com"]
+            detail_resp.data["data"]["attempt"]["bcc_recipients"], ["private-bcc@example.com"]
         )
 
         # Other user cannot read owner's sent record

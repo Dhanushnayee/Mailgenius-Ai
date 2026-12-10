@@ -600,7 +600,7 @@ class AdminPlatformService:
             status=ScheduledEmailStatus.SCHEDULED.value,
             scheduled_for_utc__lt=now - timedelta(minutes=15),
         ).count()
-        latest_attempt = ScheduledEmailAttempt.objects.order_by("-created_at").first()
+        latest_attempt = ScheduledEmailAttempt.objects.order_by("-started_at").first()
 
         if not scheduler_enabled:
             worker_status = ComponentHealthStatus.NOT_CONFIGURED.value
@@ -612,7 +612,7 @@ class AdminPlatformService:
             )
         elif latest_attempt is not None:
             worker_status = ComponentHealthStatus.HEALTHY.value
-            worker_detail = f"Last recorded worker attempt at {latest_attempt.created_at.isoformat()}."
+            worker_detail = f"Last recorded worker attempt at {latest_attempt.started_at.isoformat()}."
         else:
             worker_status = ComponentHealthStatus.UNKNOWN.value
             worker_detail = (

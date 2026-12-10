@@ -47,6 +47,18 @@ class FakeGeminiProvider(BaseAIProvider):
         self.error = error
         self.calls = []
 
+    def is_configured(self) -> bool:
+        return bool(self.config.enabled and self.config.api_key)
+
+    def validate_config(self) -> None:
+        return None
+
+    async def agenerate(self, request: AIGenerationRequest) -> AIGenerationResult:
+        return self.generate(request)
+
+    def test_connection(self, request: AIGenerationRequest) -> AIGenerationResult:
+        return self.generate(request)
+
     def generate(self, request: AIGenerationRequest) -> AIGenerationResult:
         self.calls.append(request)
         if self.error is not None:

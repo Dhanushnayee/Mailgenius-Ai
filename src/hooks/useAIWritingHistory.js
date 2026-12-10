@@ -25,13 +25,15 @@ export function useAIWritingHistory({ operation = '', pageSize = 8, enabled = tr
           signal,
         });
         const data = res?.data;
-        const rows = Array.isArray(data?.results)
-          ? data.results
-          : Array.isArray(data)
-            ? data
-            : [];
+        const rows = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.results)
+            ? data.results
+            : Array.isArray(data)
+              ? data
+              : [];
         setItems(rows);
-        setCount(typeof data?.count === 'number' ? data.count : rows.length);
+        setCount(Number(data?.pagination?.total_items ?? data?.count ?? rows.length) || 0);
       } catch (err) {
         if (err?.name === 'CanceledError' || err?.code === 'ERR_CANCELED') {
           return;

@@ -268,8 +268,8 @@ class TemplatePreviewView(BasePhase13View):
         if data.get("strict_required") and not result["is_valid"]:
             return error_response(
                 message="Please fill in all required template variables before applying.",
-                code="MISSING_REQUIRED_VARIABLES",
                 errors={
+                    "code": "MISSING_REQUIRED_VARIABLES",
                     "missing_required": result["missing_required"],
                 },
                 status_code=status.HTTP_400_BAD_REQUEST,

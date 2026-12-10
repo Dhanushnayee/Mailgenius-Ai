@@ -355,7 +355,7 @@ class Phase15GmailBackendTests(TestCase):
             user=self.user,
             sync_config={"scope_preset": "inbox_only", "recent_days": 30, "max_messages": 50},
         )
-        self.assertEqual(run1.status, GmailSyncRunStatus.COMPLETED)
+        self.assertEqual(run1["sync_status"], GmailSyncStatus.COMPLETED)
         self.assertEqual(GmailMessage.objects.filter(user=self.user).count(), 2)
         self.assertEqual(GmailThread.objects.filter(user=self.user).count(), 1)
         self.assertEqual(GmailLabel.objects.filter(user=self.user).count(), 3)
@@ -377,7 +377,7 @@ class Phase15GmailBackendTests(TestCase):
             user=self.user,
             sync_config={"scope_preset": "inbox_only", "recent_days": 30, "max_messages": 50},
         )
-        self.assertEqual(run2.status, GmailSyncRunStatus.COMPLETED)
+        self.assertEqual(run2["sync_status"], GmailSyncStatus.COMPLETED)
         self.assertEqual(GmailMessage.objects.filter(user=self.user).count(), 2)
         self.assertEqual(GmailDraftMapping.objects.filter(user=self.user).count(), 1)
 
@@ -450,7 +450,7 @@ class Phase15GmailBackendTests(TestCase):
 
         engine = GmailSyncEngine(http_client=fake_http)
         run = engine.run_incremental_sync(user=self.user)
-        self.assertEqual(run.status, GmailSyncRunStatus.COMPLETED)
+        self.assertEqual(run["sync_status"], GmailSyncStatus.COMPLETED)
         state.refresh_from_db()
         self.assertEqual(state.last_history_id, "6002")
         self.assertTrue(GmailMessage.objects.filter(user=self.user, gmail_message_id="m_recovered").exists())
@@ -485,11 +485,11 @@ class Phase15GmailBackendTests(TestCase):
         api = self._login(self.user.email)
         pause_res = api.post("/api/v1/gmail/sync/pause/", {}, format="json")
         self.assertEqual(pause_res.status_code, 200)
-        self.assertEqual(pause_res.data["data"]["status"]["ui_state"], "paused")
+        self.assertEqual(pause_res.data["data"]["ui_state"], "paused")
 
         resume_res = api.post("/api/v1/gmail/sync/resume/", {}, format="json")
         self.assertEqual(resume_res.status_code, 200)
-        self.assertTrue(resume_res.data["data"]["status"]["automatic_sync_enabled"])
+        self.assertTrue(resume_res.data["data"]["automatic_sync_enabled"])
 
         # Disconnect Google account via Phase 14 endpoint -> pauses Gmail sync & preserves internal drafts
         with patch("apps.integrations.services.token_service.GoogleTokenService.revoke_connection_token"):

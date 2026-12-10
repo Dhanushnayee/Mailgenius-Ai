@@ -4,10 +4,22 @@ Uses Django's in-memory locmem backend (EMAIL_PROVIDER='django_test') or explici
 for email delivery — never claims real external email delivery.
 """
 
+import importlib
 import logging
 import re
 from datetime import timedelta
 from unittest.mock import patch
+
+_REAL_IMPORT_MODULE = importlib.import_module
+
+
+def _patch_resend_import(mock_resend):
+    return patch(
+        "apps.accounts.services.email_service.importlib.import_module",
+        side_effect=lambda name, package=None: (
+            mock_resend if name == "resend" else _REAL_IMPORT_MODULE(name, package)
+        ),
+    )
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -706,10 +718,7 @@ class ResendEmailOTPIntegrationTests(TestCase):
         captured_calls = []
         mock_resend = self._build_mock_resend(captured_calls)
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=mock_resend,
-        ), self.assertLogs("mailgenius.accounts", level="INFO") as captured_logs:
+        with _patch_resend_import(mock_resend), self.assertLogs("mailgenius.accounts", level="INFO") as captured_logs:
             reg_resp = self.client.post(
                 "/api/v1/auth/register/",
                 {
@@ -778,10 +787,7 @@ class ResendEmailOTPIntegrationTests(TestCase):
             captured_calls,
             side_effect=_ForbiddenError("Sender domain is not verified in Resend"),
         )
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=mock_resend,
-        ):
+        with _patch_resend_import(mock_resend):
             resp = self.client.post(
                 "/api/v1/auth/register/",
                 {
@@ -803,10 +809,7 @@ class ResendEmailOTPIntegrationTests(TestCase):
         captured_calls = []
         mock_resend = self._build_mock_resend(captured_calls)
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=mock_resend,
-        ):
+        with _patch_resend_import(mock_resend):
             reg_resp = self.client.post(
                 "/api/v1/auth/register/",
                 {
@@ -922,10 +925,7 @@ class DedicatedTestGmailRepeatRegistrationTests(TestCase):
         captured_calls = []
         mock_resend = self._build_mock_resend(captured_calls)
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=mock_resend,
-        ):
+        with _patch_resend_import(mock_resend):
             # 1 & 2. First registration with dummy280805@gmail.com -> 201 + Resend email accepted
             first_reg = self.client.post(
                 "/api/v1/auth/register/",
@@ -1044,10 +1044,7 @@ class DedicatedTestGmailRepeatRegistrationTests(TestCase):
         captured_calls = []
         mock_resend = self._build_mock_resend(captured_calls)
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=mock_resend,
-        ):
+        with _patch_resend_import(mock_resend):
             first = self.client.post(
                 "/api/v1/auth/register/",
                 {
@@ -1081,10 +1078,7 @@ class DedicatedTestGmailRepeatRegistrationTests(TestCase):
         captured_calls = []
         mock_resend = self._build_mock_resend(captured_calls)
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=mock_resend,
-        ):
+        with _patch_resend_import(mock_resend):
             first = self.client.post(
                 "/api/v1/auth/register/",
                 {
@@ -1120,10 +1114,7 @@ class DedicatedTestGmailRepeatRegistrationTests(TestCase):
             side_effect=TimeoutError("Resend API timed out"),
         )
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=ok_resend,
-        ):
+        with _patch_resend_import(ok_resend):
             reg = self.client.post(
                 "/api/v1/auth/register/",
                 {
@@ -1144,10 +1135,7 @@ class DedicatedTestGmailRepeatRegistrationTests(TestCase):
             )
             self.assertEqual(verify.status_code, 200)
 
-        with patch(
-            "apps.accounts.services.email_service.importlib.import_module",
-            return_value=failing_resend,
-        ):
+        with _patch_resend_import(failing_resend):
             failed_repeat = self.client.post(
                 "/api/v1/auth/register/",
                 {

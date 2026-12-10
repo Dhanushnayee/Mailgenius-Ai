@@ -6,6 +6,7 @@ from django.db.models import Count
 from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.negotiation import DefaultContentNegotiation
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.views import APIView
 
@@ -372,8 +373,20 @@ class ResumeCompareView(APIView):
         return success_response(data={"comparison": comparison}, message="Resume comparison generated.")
 
 
+class _ExportFormatContentNegotiation(DefaultContentNegotiation):
+    """Allow ?format=markdown|json on ResumeExportView without DRF URL_FORMAT_OVERRIDE 404."""
+
+    def filter_renderers(self, renderers, format):
+        matched = [renderer for renderer in renderers if renderer.format == format]
+        if matched:
+            return matched
+        json_renderers = [renderer for renderer in renderers if renderer.format == "json"]
+        return json_renderers or renderers
+
+
 class ResumeExportView(APIView):
     permission_classes = [CanUseAIEngine]
+    content_negotiation_class = _ExportFormatContentNegotiation
 
     @extend_schema(tags=["Resume AI"], summary="Export a structured resume analysis report (JSON or Markdown)")
     def get(self, request, resume_id):

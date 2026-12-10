@@ -49,6 +49,18 @@ class FakePhase12Provider(BaseAIProvider):
         self.calls = 0
         self.last_request = None
 
+    def is_configured(self) -> bool:
+        return bool(self.config.enabled and self.config.api_key)
+
+    def validate_config(self) -> None:
+        return None
+
+    async def agenerate(self, request):
+        return self.generate(request)
+
+    def test_connection(self, request):
+        return self.generate(request)
+
     def generate(self, request):
         self.calls += 1
         self.last_request = request

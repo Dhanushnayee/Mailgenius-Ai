@@ -66,11 +66,11 @@ def _handle_domain_error(exc: Exception):
         errors = dict(exc.field_errors) if exc.field_errors else {}
         if exc.extra:
             errors["details"] = exc.extra
+        errors.setdefault("code", exc.code)
         return _no_store(
             error_response(
                 message=exc.message,
-                code=exc.code,
-                errors=errors or None,
+                errors=errors,
                 status_code=exc.status_code,
             )
         )
@@ -78,7 +78,7 @@ def _handle_domain_error(exc: Exception):
         return _no_store(
             error_response(
                 message=getattr(exc, "message", str(exc)),
-                code=getattr(exc, "code", "gmail_error"),
+                errors={"code": getattr(exc, "code", "gmail_error")},
                 status_code=getattr(exc, "status_code", 400),
             )
         )
@@ -86,7 +86,7 @@ def _handle_domain_error(exc: Exception):
         return _no_store(
             error_response(
                 message=getattr(exc, "message", str(exc)),
-                code=getattr(exc, "code", "ai_engine_error"),
+                errors={"code": getattr(exc, "code", "ai_engine_error")},
                 status_code=getattr(exc, "http_status", getattr(exc, "status_code", 502)),
             )
         )
@@ -94,11 +94,12 @@ def _handle_domain_error(exc: Exception):
 
 
 def _validation_error_response(serializer):
+    errors = dict(serializer.errors) if isinstance(serializer.errors, dict) else {"detail": serializer.errors}
+    errors.setdefault("code", "validation_error")
     return _no_store(
         error_response(
             message="Please fix the highlighted validation errors.",
-            code="validation_error",
-            errors=serializer.errors,
+            errors=errors,
             status_code=status.HTTP_400_BAD_REQUEST,
         )
     )

@@ -45,13 +45,13 @@ class Phase12APITests(APITestCase):
 
     def test_authentication_and_verified_permission_enforced_across_all_endpoints(self):
         post_cases = [
-            ("ai_engine:smart-reply-generate", {"email_content": "Can we meet tomorrow?"}),
-            ("ai_engine:email-summarize", {"email_content": "Long project update for Friday."}),
+            ("api_v1:ai_engine:smart-reply-generate", {"email_content": "Can we meet tomorrow?"}),
+            ("api_v1:ai_engine:email-summarize", {"email_content": "Long project update for Friday."}),
             (
-                "ai_engine:email-translate",
+                "api_v1:ai_engine:email-translate",
                 {"email_content": "Please review the attached file.", "target_language": "es"},
             ),
-            ("ai_engine:subject-generate", {"email_body": "Sharing our Q3 roadmap updates."}),
+            ("api_v1:ai_engine:subject-generate", {"email_body": "Sharing our Q3 roadmap updates."}),
         ]
 
         for route_name, body in post_cases:
@@ -86,7 +86,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_smart_reply_service", return_value=sr_service):
             sr_resp = self.client.post(
-                reverse("ai_engine:smart-reply-generate"),
+                reverse("api_v1:ai_engine:smart-reply-generate"),
                 {
                     "email_content": "Hi, does Thursday at 3 PM work for our roadmap review?",
                     "objective": "positive_response",
@@ -123,7 +123,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_summarization_service", return_value=sum_service):
             sum_resp = self.client.post(
-                reverse("ai_engine:email-summarize"),
+                reverse("api_v1:ai_engine:email-summarize"),
                 {
                     "email_content": "Hi, does Thursday at 3 PM work for our roadmap review?",
                     "summary_format": "short",
@@ -148,7 +148,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_translation_service", return_value=tr_service):
             tr_resp = self.client.post(
-                reverse("ai_engine:email-translate"),
+                reverse("api_v1:ai_engine:email-translate"),
                 {
                     "email_content": "Hi, does Thursday at 3 PM work for our roadmap review?",
                     "source_language": "auto",
@@ -175,7 +175,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_subject_service", return_value=subj_service):
             subj_resp = self.client.post(
-                reverse("ai_engine:subject-generate"),
+                reverse("api_v1:ai_engine:subject-generate"),
                 {
                     "email_body": "Hi, does Thursday at 3 PM work for our roadmap review?",
                     "category": "meeting_request",
@@ -187,18 +187,18 @@ class Phase12APITests(APITestCase):
             self.assertEqual(len(subj_resp.data["data"]["subjects"]), 3)
 
         # History listing & filter
-        list_resp = self.client.get(reverse("ai_engine:phase12-history-list"))
+        list_resp = self.client.get(reverse("api_v1:ai_engine:phase12-history-list"))
         self.assertEqual(list_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(list_resp.data["data"]["count"], 4)
+        self.assertEqual(list_resp.data["data"]["pagination"]["total_items"], 4)
 
         filtered_resp = self.client.get(
-            reverse("ai_engine:phase12-history-list") + "?operation=email_translate"
+            reverse("api_v1:ai_engine:phase12-history-list") + "?operation=email_translate"
         )
         self.assertEqual(filtered_resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(filtered_resp.data["data"]["count"], 1)
+        self.assertEqual(filtered_resp.data["data"]["pagination"]["total_items"], 1)
 
         # Owner can read detail; another user gets 404
-        detail_url = reverse("ai_engine:phase12-history-detail", kwargs={"record_id": sr_record_id})
+        detail_url = reverse("api_v1:ai_engine:phase12-history-detail", kwargs={"record_id": sr_record_id})
         own_detail = self.client.get(detail_url)
         self.assertEqual(own_detail.status_code, status.HTTP_200_OK)
 
@@ -210,7 +210,7 @@ class Phase12APITests(APITestCase):
         self.client.force_authenticate(user=self.user)
 
         bad_translate = self.client.post(
-            reverse("ai_engine:email-translate"),
+            reverse("api_v1:ai_engine:email-translate"),
             {
                 "email_content": "Please confirm receipt.",
                 "source_language": "en",
@@ -221,7 +221,7 @@ class Phase12APITests(APITestCase):
         self.assertEqual(bad_translate.status_code, status.HTTP_400_BAD_REQUEST)
 
         bad_subject = self.client.post(
-            reverse("ai_engine:subject-generate"),
+            reverse("api_v1:ai_engine:subject-generate"),
             {"email_body": ""},
             format="json",
         )
@@ -240,7 +240,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_smart_reply_service", return_value=rate_limited):
             resp_429 = self.client.post(
-                reverse("ai_engine:smart-reply-generate"),
+                reverse("api_v1:ai_engine:smart-reply-generate"),
                 {"email_content": "Could you send the updated invoice today?"},
                 format="json",
             )
@@ -256,7 +256,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_summarization_service", return_value=timed_out):
             resp_504 = self.client.post(
-                reverse("ai_engine:email-summarize"),
+                reverse("api_v1:ai_engine:email-summarize"),
                 {"email_content": "Please summarize the contract notes from today's meeting."},
                 format="json",
             )
@@ -273,7 +273,7 @@ class Phase12APITests(APITestCase):
         )
         with patch("apps.ai_engine.views._build_translation_service", return_value=quota_exceeded):
             resp_quota = self.client.post(
-                reverse("ai_engine:email-translate"),
+                reverse("api_v1:ai_engine:email-translate"),
                 {
                     "email_content": "Please translate this message into French.",
                     "target_language": "fr",

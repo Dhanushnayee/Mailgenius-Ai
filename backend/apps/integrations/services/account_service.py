@@ -65,7 +65,7 @@ class GoogleAccountService:
             redirect_uri=getattr(settings, "GOOGLE_REDIRECT_URI", ""),
             encryption_key=getattr(settings, "GOOGLE_TOKEN_ENCRYPTION_KEY", ""),
             state_ttl=getattr(settings, "GOOGLE_OAUTH_STATE_TTL", 600),
-            is_production=not bool(getattr(settings, "DEBUG", False)),
+            is_production=bool(getattr(settings, "IS_PRODUCTION_ENV", False)),
         )
         return {
             "oauth_enabled": config["enabled"],
