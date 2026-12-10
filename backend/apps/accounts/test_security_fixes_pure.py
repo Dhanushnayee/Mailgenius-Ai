@@ -142,6 +142,8 @@ class CIConfigAndPlaywrightWiringPureTests(unittest.TestCase):
             self.assertNotIn("npm ci", src)
             self.assertIn("oven-sh/setup-bun@v2", src)
             self.assertIn("bun install --frozen-lockfile", src)
+            self.assertIn('node-version: "22"', src)
+            self.assertNotIn('node-version: "20"', src)
 
     def test_playwright_dependency_and_base_url_env_wiring(self):
         pkg = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))

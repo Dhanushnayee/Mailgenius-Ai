@@ -21,6 +21,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -101,6 +102,7 @@ class Phase18BaseMixin:
 @override_settings(SCHEDULER_ENABLED=True)
 class ScheduledEmailPhase18Tests(Phase18BaseMixin, APITestCase):
     def setUp(self):
+        cache.clear()
         self.user = self._create_verified_user("owner@example.com")
         self.other = self._create_verified_user("other@example.com")
         self.conn = self._create_google_connection(self.user, "owner@gmail.com")
@@ -292,6 +294,7 @@ class ScheduledEmailPhase18Tests(Phase18BaseMixin, APITestCase):
 
 class FollowUpPhase18Tests(Phase18BaseMixin, APITestCase):
     def setUp(self):
+        cache.clear()
         self.user = self._create_verified_user("fup@example.com")
         self.conn = self._create_google_connection(self.user, "fup@gmail.com")
         self.client.force_authenticate(user=self.user)
@@ -431,6 +434,7 @@ class FollowUpPhase18Tests(Phase18BaseMixin, APITestCase):
 
 class AutomationAndNotificationPhase18Tests(Phase18BaseMixin, APITestCase):
     def setUp(self):
+        cache.clear()
         self.user = self._create_verified_user("auto@example.com")
         self.conn = self._create_google_connection(self.user, "auto@gmail.com")
         self.client.force_authenticate(user=self.user)

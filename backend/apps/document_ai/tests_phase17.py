@@ -11,6 +11,7 @@ import tempfile
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from rest_framework import status
@@ -41,6 +42,7 @@ def _mock_ai_result(parsed_json: dict) -> AIGenerationResult:
 
 class Phase17APITestCase(APITestCase):
     def setUp(self):
+        cache.clear()
         self.temp_media = tempfile.mkdtemp(prefix="mg_phase17_test_")
         self.media_override = override_settings(
             MEDIA_ROOT=self.temp_media,

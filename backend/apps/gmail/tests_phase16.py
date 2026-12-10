@@ -14,6 +14,7 @@ from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django.utils import timezone
@@ -48,6 +49,7 @@ class Phase16GmailSendingAPITests(APITestCase):
     """End-to-end API tests with mocked Google/Gmail HTTP responses."""
 
     def setUp(self):
+        cache.clear()
         self.temp_media = tempfile.mkdtemp(prefix="mg_phase16_test_")
         self.media_override = override_settings(
             MEDIA_ROOT=self.temp_media,

@@ -5,6 +5,7 @@ import os
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.core.management import call_command
 from django.db import DatabaseError
@@ -29,6 +30,7 @@ class HealthEndpointTests(TestCase):
     """Verify real liveness and database readiness endpoints."""
 
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
 
     @override_settings(CORS_ALLOWED_ORIGINS=["http://localhost:5173"])

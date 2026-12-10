@@ -4,6 +4,7 @@ and Advanced Server-Side Search & Filtering.
 """
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework import status
@@ -20,6 +21,7 @@ class Phase13EmailManagementAPITests(TestCase):
     """End-to-end API and user-isolation tests for all four Phase 13 modules."""
 
     def setUp(self):
+        cache.clear()
         now = timezone.now()
         self.user_a = User.objects.create_user(
             email="phase13_alice@example.com",

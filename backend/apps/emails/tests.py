@@ -3,6 +3,7 @@
 import tempfile
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -21,6 +22,7 @@ class Phase8EmailWorkspaceAPITests(TestCase):
     """Verify draft CRUD, user isolation, HTML sanitization, attachments, search & demo login."""
 
     def setUp(self):
+        cache.clear()
         self.temp_media = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_media.cleanup)
         self.media_override = override_settings(MEDIA_ROOT=self.temp_media.name)

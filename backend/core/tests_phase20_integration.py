@@ -10,6 +10,7 @@ from datetime import timedelta
 from io import BytesIO
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.management import call_command
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
@@ -26,6 +27,7 @@ class Phase20IntegrationSecurityTestCase(APITestCase):
     """Comprehensive cross-user isolation, suspended-account revocation, and RBAC tests."""
 
     def setUp(self):
+        cache.clear()
         self.user_a = User.objects.create_user(
             email="alice.phase20@example.com",
             password="StrongPassword!2026A",

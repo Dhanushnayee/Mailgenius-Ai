@@ -6,6 +6,7 @@ Note: Requires Django + PostgreSQL test database runtime (`python manage.py test
 from __future__ import annotations
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from rest_framework.test import APITestCase
 
 from apps.accounts.constants import UserRole
@@ -18,6 +19,7 @@ User = get_user_model()
 
 class Phase19AnalyticsAdminNotificationsTests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.user = User.objects.create_user(
             email="member@example.com",
             password="Strong!Password2026",
