@@ -13,13 +13,29 @@ from core.env import (
     get_env_str,
 )
 
-# backend/ directory
+# backend/ directory and repository root
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+REPO_ROOT = BASE_DIR.parent
+
+import os as _os  # noqa: E402
 
 SECRET_KEY = get_env_str("DJANGO_SECRET_KEY", default="")
 DEBUG = get_env_bool("DJANGO_DEBUG", default=False)
 IS_PRODUCTION_ENV = False
 ALLOWED_HOSTS = get_env_list("DJANGO_ALLOWED_HOSTS", default="")
+
+FRONTEND_DIST_DIR = Path(
+    get_env_str("FRONTEND_DIST_DIR", default=str(REPO_ROOT / "dist"))
+).resolve()
+_raw_serve_spa = _os.environ.get("SERVE_FRONTEND_SPA")
+SERVE_FRONTEND_SPA = (
+    None
+    if _raw_serve_spa is None or not _raw_serve_spa.strip()
+    else get_env_bool("SERVE_FRONTEND_SPA", default=True)
+)
+DJANGO_ADMIN_PATH = (
+    get_env_str("DJANGO_ADMIN_PATH", default="django-admin").strip("/") or "django-admin"
+) + "/"
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -334,12 +350,12 @@ DEMO_USER_EMAIL = get_env_str(
     "DEMO_USER_EMAIL",
     default=get_env_str("DEMO_ACCOUNT_EMAIL", default="demo@mailgenius.ai"),
 )
-DEMO_ACCOUNT_EMAIL = DEMO_USER_EMAIL
+DEMO_ACCOUNT_EMAIL = get_env_str("DEMO_ACCOUNT_EMAIL", default=DEMO_USER_EMAIL)
 DEMO_USER_PASSWORD = get_env_str(
     "DEMO_USER_PASSWORD",
     default=get_env_str("DEMO_ACCOUNT_PASSWORD", default=""),
 )
-DEMO_ACCOUNT_PASSWORD = DEMO_USER_PASSWORD
+DEMO_ACCOUNT_PASSWORD = get_env_str("DEMO_ACCOUNT_PASSWORD", default=DEMO_USER_PASSWORD)
 DEMO_ACCOUNT_FULL_NAME = get_env_str("DEMO_ACCOUNT_FULL_NAME", default="Maya Lin")
 DEMO_ADMIN_EMAIL = get_env_str("DEMO_ADMIN_EMAIL", default="")
 DEMO_ADMIN_PASSWORD = get_env_str("DEMO_ADMIN_PASSWORD", default="")

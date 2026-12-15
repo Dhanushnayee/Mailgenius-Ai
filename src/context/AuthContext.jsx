@@ -187,14 +187,20 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
     try {
       const payload = await authService.login({ email, password, rememberMe });
       const authenticatedUser = payload?.data?.user ?? null;
-      if (authenticatedUser) {
-        authEpochRef.current += 1;
-        lastLoginAtRef.current = Date.now();
-        setSessionError('');
-        setUser(authenticatedUser);
-        setStatus('authenticated');
-        setPendingVerificationEmail('');
+      if (!authenticatedUser) {
+        throw {
+          status: 502,
+          code: 'INVALID_AUTH_RESPONSE',
+          message:
+            'Authentication did not return a valid user session. Verify that /api/v1 routes to the Django backend.',
+        };
       }
+      authEpochRef.current += 1;
+      lastLoginAtRef.current = Date.now();
+      setSessionError('');
+      setUser(authenticatedUser);
+      setStatus('authenticated');
+      setPendingVerificationEmail('');
       return payload;
     } catch (err) {
       if (err?.code === 'EMAIL_NOT_VERIFIED') {
@@ -214,14 +220,20 @@ export function AuthProvider({ children, skipInitialCheck = false }) {
         ? await authService.demoLogin({ accountType: 'admin' })
         : await authService.demoLogin();
       const authenticatedUser = payload?.data?.user ?? null;
-      if (authenticatedUser) {
-        authEpochRef.current += 1;
-        lastLoginAtRef.current = Date.now();
-        setSessionError('');
-        setUser(authenticatedUser);
-        setStatus('authenticated');
-        setPendingVerificationEmail('');
+      if (!authenticatedUser) {
+        throw {
+          status: 502,
+          code: 'INVALID_AUTH_RESPONSE',
+          message:
+            'Demo authentication did not return a valid session user. Verify that /api/v1 routes to the Django backend.',
+        };
       }
+      authEpochRef.current += 1;
+      lastLoginAtRef.current = Date.now();
+      setSessionError('');
+      setUser(authenticatedUser);
+      setStatus('authenticated');
+      setPendingVerificationEmail('');
       return payload;
     } catch (err) {
       const isNetworkUnreachable = err?.status === 0 || err?.status === undefined;

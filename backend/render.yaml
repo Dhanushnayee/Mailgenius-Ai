@@ -11,7 +11,7 @@ services:
     plan: starter
     buildCommand: pip install -r requirements/production.txt && python manage.py collectstatic --noinput
     preDeployCommand: python manage.py migrate --noinput && python manage.py seed_demo_account
-    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
+    startCommand: python manage.py migrate --noinput && python manage.py seed_demo_account && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
     healthCheckPath: /health/
     envVars:
       - key: PYTHON_VERSION
@@ -24,8 +24,10 @@ services:
         value: "False"
       - key: DEMO_ACCOUNT_ENABLED
         value: "True"
-      - key: DEMO_USER_EMAIL
+      - key: DEMO_ACCOUNT_EMAIL
         value: "demo@mailgenius.ai"
+      - key: DEMO_ACCOUNT_PASSWORD
+        sync: false
       - key: DEMO_ACCOUNT_FULL_NAME
         value: "Maya Lin"
       - key: DJANGO_SECURE_SSL_REDIRECT
@@ -41,15 +43,15 @@ services:
       - key: JWT_SIGNING_KEY
         sync: false
       - key: DJANGO_ALLOWED_HOSTS
-        value: "mailgenius-backend-yt8a.onrender.com"
+        value: "mailgenius-backend-yt8a.onrender.com,mailgenius-ai-ue8o.onrender.com"
       - key: DATABASE_URL
         sync: false
       - key: FRONTEND_URL
         value: "https://dhanushnayee.github.io"
       - key: CORS_ALLOWED_ORIGINS
-        value: "https://dhanushnayee.github.io"
+        value: "https://dhanushnayee.github.io,https://mailgenius-ai-ue8o.onrender.com"
       - key: CSRF_TRUSTED_ORIGINS
-        value: "https://dhanushnayee.github.io"
+        value: "https://dhanushnayee.github.io,https://mailgenius-ai-ue8o.onrender.com"
       - key: AUTH_COOKIE_DOMAIN
         value: ""
       - key: EMAIL_PROVIDER

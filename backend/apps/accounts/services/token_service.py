@@ -198,6 +198,7 @@ def clear_auth_cookies(response):
     """Expire and remove both HttpOnly JWT authentication cookies."""
     domain = getattr(settings, "AUTH_COOKIE_DOMAIN", None)
     samesite = _normalize_samesite(getattr(settings, "AUTH_COOKIE_SAMESITE", "Lax"))
+    secure = bool(getattr(settings, "AUTH_COOKIE_SECURE", not settings.DEBUG)) or samesite == "None"
     access_name = getattr(settings, "AUTH_ACCESS_COOKIE_NAME", "mg_access_token")
     refresh_name = getattr(settings, "AUTH_REFRESH_COOKIE_NAME", "mg_refresh_token")
     access_path = getattr(settings, "AUTH_ACCESS_COOKIE_PATH", "/")
@@ -205,7 +206,9 @@ def clear_auth_cookies(response):
 
     response.delete_cookie(key=access_name, path=access_path, domain=domain, samesite=samesite)
     response.delete_cookie(key=refresh_name, path=refresh_path, domain=domain, samesite=samesite)
-    if samesite == "None":
+    response.cookies[access_name]["httponly"] = True
+    response.cookies[refresh_name]["httponly"] = True
+    if secure:
         response.cookies[access_name]["secure"] = True
         response.cookies[refresh_name]["secure"] = True
 

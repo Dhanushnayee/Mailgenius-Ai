@@ -68,12 +68,12 @@ DEMO_USER_EMAIL = get_env_str(  # noqa: F405
     "DEMO_USER_EMAIL",
     default=get_env_str("DEMO_ACCOUNT_EMAIL", default="demo@mailgenius.ai"),  # noqa: F405
 )
-DEMO_ACCOUNT_EMAIL = DEMO_USER_EMAIL
+DEMO_ACCOUNT_EMAIL = get_env_str("DEMO_ACCOUNT_EMAIL", default=DEMO_USER_EMAIL)  # noqa: F405
 DEMO_USER_PASSWORD = get_env_str(  # noqa: F405
     "DEMO_USER_PASSWORD",
     default=get_env_str("DEMO_ACCOUNT_PASSWORD", default=""),  # noqa: F405
 )
-DEMO_ACCOUNT_PASSWORD = DEMO_USER_PASSWORD
+DEMO_ACCOUNT_PASSWORD = get_env_str("DEMO_ACCOUNT_PASSWORD", default=DEMO_USER_PASSWORD)  # noqa: F405
 DEMO_ADMIN_EMAIL = get_env_str("DEMO_ADMIN_EMAIL", default="")  # noqa: F405
 DEMO_ADMIN_PASSWORD = get_env_str("DEMO_ADMIN_PASSWORD", default="")  # noqa: F405
 DEMO_ADMIN_FULL_NAME = get_env_str("DEMO_ADMIN_FULL_NAME", default="Alex Rivera")  # noqa: F405

@@ -279,3 +279,72 @@ class MigrationConsistencyTests(TestCase):
     def test_no_pending_uncreated_migrations(self):
         out = StringIO()
         call_command("makemigrations", "--check", "--dry-run", stdout=out)
+
+
+class SingleDomainSpaRoutingTests(TestCase):
+    """Verify single-domain Django + React SPA routing, static assets, and API isolation."""
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def test_spa_routes_assets_trailing_slashes_and_api_404_isolation(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dist = Path(tmpdir)
+            (dist / "assets").mkdir(parents=True)
+            (dist / "src" / "assets").mkdir(parents=True)
+            (dist / "index.html").write_text(
+                "<!doctype html><html><body><div id='root'>MailGenius SPA</div></body></html>",
+                encoding="utf-8",
+            )
+            (dist / "assets" / "app-123.js").write_text(
+                "console.log('mailgenius-bundle');",
+                encoding="utf-8",
+            )
+            (dist / "src" / "assets" / "logo.txt").write_text("logo", encoding="utf-8")
+
+            with override_settings(FRONTEND_DIST_DIR=dist, SERVE_FRONTEND_SPA=None):
+                for route in ("/", "/login", "/app/dashboard", "/admin", "/admin/users"):
+                    resp = self.client.get(route)
+                    self.assertEqual(resp.status_code, 200, f"Expected 200 for SPA route {route}")
+                    self.assertIn(b"MailGenius SPA", resp.content)
+                    self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
+                    self.assertIn("csrftoken", resp.cookies)
+
+                asset_resp = self.client.get("/assets/app-123.js")
+                self.assertEqual(asset_resp.status_code, 200)
+                self.assertIn(b"mailgenius-bundle", b"".join(asset_resp.streaming_content))
+                self.assertEqual(asset_resp.headers.get("X-Content-Type-Options"), "nosniff")
+
+                src_asset_resp = self.client.get("/src/assets/logo.txt")
+                self.assertEqual(src_asset_resp.status_code, 200)
+                self.assertEqual(b"".join(src_asset_resp.streaming_content), b"logo")
+
+                # Missing static assets or traversal attempts never fall back to index.html
+                self.assertEqual(self.client.get("/assets/missing.js").status_code, 404)
+                self.assertEqual(self.client.get("/assets/../index.html").status_code, 404)
+                self.assertEqual(self.client.get("/favicon.ico").status_code, 404)
+
+                # API endpoints remain strictly served by Django JSON handlers, never React SPA
+                demo_cfg = self.client.get("/api/v1/auth/demo-config/")
+                self.assertEqual(demo_cfg.status_code, 200)
+                self.assertTrue(demo_cfg.json()["success"])
+
+                # Missing trailing slash on API GET triggers Django APPEND_SLASH redirect, not SPA HTML
+                no_slash = self.client.get("/api/v1/auth/demo-config")
+                self.assertEqual(no_slash.status_code, 301)
+                self.assertTrue(no_slash["Location"].endswith("/api/v1/auth/demo-config/"))
+
+                # Unknown API routes return Django JSON 404 envelope, never React NotFoundPage HTML
+                unknown_api = self.client.get("/api/v1/route-does-not-exist/")
+                self.assertEqual(unknown_api.status_code, 404)
+                self.assertEqual(unknown_api.json()["errors"]["code"], "NOT_FOUND")
+
+            with override_settings(FRONTEND_DIST_DIR=dist, SERVE_FRONTEND_SPA=False):
+                disabled = self.client.get("/")
+                self.assertEqual(disabled.status_code, 404)
+                self.assertEqual(disabled.json()["errors"]["code"], "NOT_FOUND")
+

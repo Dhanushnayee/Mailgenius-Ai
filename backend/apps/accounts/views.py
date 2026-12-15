@@ -34,11 +34,15 @@ from apps.accounts.services.auth_service import (
     resend_verification_otp,
     verify_email_otp,
 )
+from apps.accounts.services.account_security_pure import is_user_account_eligible
 from apps.accounts.services.demo_service import (
+    DEFAULT_DEMO_USER_ROLE,
     DemoAuthError,
     authenticate_demo_user,
+    ensure_demo_account,
     resolve_demo_admin_config,
     resolve_demo_user_config,
+    validate_demo_account_isolation,
 )
 from apps.accounts.services.token_service import clear_auth_cookies, set_auth_cookies
 from apps.accounts.throttles import (
@@ -560,6 +564,29 @@ class DemoAuthConfigView(APIView):
         from apps.accounts.constants import UserRole
 
         user_model = get_user_model()
+        account_ready = False
+        try:
+            demo_user = user_model.objects.filter(email=user_cfg["email"]).first()
+            if demo_user is None or not is_user_account_eligible(demo_user):
+                demo_user, _created = ensure_demo_account(
+                    raw_email=user_cfg["email"],
+                    raw_password=user_cfg["password"],
+                    raw_full_name=user_cfg["full_name"],
+                    role=DEFAULT_DEMO_USER_ROLE,
+                    is_staff=False,
+                    sync_existing_fields=False,
+                )
+            else:
+                validate_demo_account_isolation(demo_user, is_admin_demo=False)
+            account_ready = bool(
+                demo_user
+                and is_user_account_eligible(demo_user)
+                and not getattr(demo_user, "is_staff", False)
+                and not getattr(demo_user, "is_superuser", False)
+            )
+        except DemoAuthError:
+            account_ready = False
+
         admin_account_ready = (
             user_model.objects.filter(
                 email=admin_cfg["email"],
@@ -572,12 +599,11 @@ class DemoAuthConfigView(APIView):
             else False
         )
 
-        # Standard demo account is auto-provisioned safely on first login if not yet seeded.
         return _apply_no_store_headers(
             success_response(
                 data={
                     "enabled": True,
-                    "account_ready": True,
+                    "account_ready": account_ready,
                     "admin_enabled": admin_cfg["configured"],
                     "admin_account_ready": admin_account_ready,
                 },

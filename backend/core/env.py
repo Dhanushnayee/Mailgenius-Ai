@@ -144,6 +144,29 @@ def merge_origin_into_list(origins, candidate_origin):
     return result
 
 
+def merge_host_into_list(hosts, candidate_host):
+    """Return a deduplicated ALLOWED_HOSTS list including candidate_host when safe."""
+    result = []
+    seen = set()
+    for item in list(hosts or []):
+        cleaned = str(item or "").strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+
+    candidate = str(candidate_host or "").strip()
+    if (
+        candidate
+        and "*" not in candidate
+        and "://" not in candidate
+        and "/" not in candidate
+        and not any(ch.isspace() for ch in candidate)
+        and candidate not in seen
+    ):
+        result.append(candidate)
+    return result
+
+
 def _extract_site_key(hostname):
     host = str(hostname or "").strip().lower().lstrip(".")
     if not host or host == "*":

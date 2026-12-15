@@ -1751,3 +1751,230 @@ class CrossSiteProductionCookieAuthRegressionTests(TestCase):
         )
 
 
+@override_settings(
+    AUTH_COOKIE_SAMESITE="Lax",
+    AUTH_COOKIE_SECURE=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=True,
+    CSRF_COOKIE_SAMESITE="Lax",
+    CSRF_COOKIE_SECURE=True,
+    CSRF_COOKIE_HTTPONLY=False,
+    CSRF_COOKIE_PATH="/",
+    CORS_ALLOW_CREDENTIALS=True,
+    CORS_ALLOWED_ORIGINS=["https://mailgenius-ai-ue8o.onrender.com"],
+    CSRF_TRUSTED_ORIGINS=["https://mailgenius-ai-ue8o.onrender.com"],
+    ALLOWED_HOSTS=["mailgenius-ai-ue8o.onrender.com", "testserver", "localhost"],
+    DEMO_ACCOUNT_ENABLED=True,
+    DEMO_LOGIN_ENABLED=True,
+    DEMO_USER_EMAIL="demo@mailgenius.ai",
+    DEMO_USER_PASSWORD="",
+    REST_FRAMEWORK=RELAXED_THROTTLES,
+    **TEST_EMAIL_SETTINGS,
+)
+class SingleDomainCookieSessionPersistenceTests(TestCase):
+    """Verify same-origin Render deployment auth flow: demo-config, demo & normal login, reload, refresh, logout."""
+
+    SAME_ORIGIN = "https://mailgenius-ai-ue8o.onrender.com"
+    SAME_REFERER = "https://mailgenius-ai-ue8o.onrender.com/login"
+    SAME_HOST = "mailgenius-ai-ue8o.onrender.com"
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def _assert_same_origin_cookies(self, cookies):
+        for name, expected_path, expected_httponly in (
+            ("mg_access_token", "/", True),
+            ("mg_refresh_token", "/api/v1/auth/", True),
+            ("csrftoken", "/", False),
+        ):
+            self.assertIn(name, cookies)
+            cookie = cookies[name]
+            self.assertEqual(cookie["samesite"], "Lax")
+            self.assertTrue(cookie["secure"])
+            self.assertEqual(bool(cookie["httponly"]), expected_httponly)
+            self.assertEqual(cookie["path"], expected_path)
+
+    def test_single_domain_demo_config_login_reload_refresh_and_logout(self):
+        # 1. demo-config returns valid JSON 200 (never 404)
+        cfg = self.client.get(
+            "/api/v1/auth/demo-config/",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+        )
+        self.assertEqual(cfg.status_code, 200)
+        self.assertTrue(cfg.json()["data"]["enabled"])
+        self.assertTrue(cfg.json()["data"]["account_ready"])
+
+        # 2. demo-login returns 200 and issues SameSite=Lax; Secure first-party cookies
+        login_res = self.client.post(
+            "/api/v1/auth/demo-login/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+            HTTP_REFERER=self.SAME_REFERER,
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self._assert_same_origin_cookies(login_res.cookies)
+        csrf_token = login_res.json()["data"]["csrf_token"]
+        self.assertTrue(csrf_token)
+
+        # 3. Reload simulation: /me/, /profile/, /preferences/ persist with HttpOnly cookies
+        for endpoint in ("/api/v1/auth/me/", "/api/v1/profile/", "/api/v1/preferences/"):
+            res = self.client.get(
+                endpoint,
+                secure=True,
+                HTTP_HOST=self.SAME_HOST,
+                HTTP_ORIGIN=self.SAME_ORIGIN,
+            )
+            self.assertEqual(res.status_code, 200, f"Reload check failed for {endpoint}")
+
+        # 4. CSRF enforced on refresh
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/refresh/",
+                {},
+                format="json",
+                secure=True,
+                HTTP_HOST=self.SAME_HOST,
+                HTTP_ORIGIN=self.SAME_ORIGIN,
+                HTTP_REFERER=self.SAME_REFERER,
+            ).status_code,
+            403,
+        )
+
+        # 5. Refresh with X-CSRFToken rotates cookies and keeps session valid
+        old_refresh = self.client.cookies["mg_refresh_token"].value
+        refresh_res = self.client.post(
+            "/api/v1/auth/refresh/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+            HTTP_REFERER=self.SAME_REFERER,
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(refresh_res.status_code, 200)
+        self._assert_same_origin_cookies(refresh_res.cookies)
+        rotated_csrf = refresh_res.json()["data"]["csrf_token"]
+
+        # Blacklisted previous refresh token cannot be replayed
+        replay_client = APIClient()
+        replay_client.cookies["mg_refresh_token"] = old_refresh
+        replay_client.cookies["csrftoken"] = rotated_csrf
+        self.assertEqual(
+            replay_client.post(
+                "/api/v1/auth/refresh/",
+                {},
+                format="json",
+                secure=True,
+                HTTP_HOST=self.SAME_HOST,
+                HTTP_ORIGIN=self.SAME_ORIGIN,
+                HTTP_REFERER=self.SAME_REFERER,
+                HTTP_X_CSRFTOKEN=rotated_csrf,
+            ).status_code,
+            401,
+        )
+
+        # 6. Logout clears cookies (keeping Secure + HttpOnly + SameSite=Lax) and revokes session
+        logout_res = self.client.post(
+            "/api/v1/auth/logout/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+            HTTP_REFERER=self.SAME_REFERER,
+            HTTP_X_CSRFTOKEN=rotated_csrf,
+        )
+        self.assertEqual(logout_res.status_code, 200)
+        self.assertEqual(logout_res.cookies["mg_access_token"].value, "")
+        self.assertTrue(logout_res.cookies["mg_access_token"]["secure"])
+        self.assertTrue(logout_res.cookies["mg_access_token"]["httponly"])
+        self.assertEqual(logout_res.cookies["mg_access_token"]["samesite"], "Lax")
+        self.assertEqual(logout_res.cookies["mg_refresh_token"].value, "")
+        self.assertTrue(logout_res.cookies["mg_refresh_token"]["secure"])
+        self.assertTrue(logout_res.cookies["mg_refresh_token"]["httponly"])
+        self.assertEqual(logout_res.cookies["mg_refresh_token"]["samesite"], "Lax")
+
+        self.assertEqual(
+            self.client.get(
+                "/api/v1/auth/me/",
+                secure=True,
+                HTTP_HOST=self.SAME_HOST,
+            ).status_code,
+            401,
+        )
+
+    def test_single_domain_normal_user_login_reload_refresh_and_logout(self):
+        User.objects.create_user(
+            email="normal.single@example.com",
+            password=STRONG_PASSWORD,
+            first_name="Single",
+            last_name="Domain",
+            is_active=True,
+            is_email_verified=True,
+            email_verified_at=timezone.now(),
+        )
+
+        login_res = self.client.post(
+            "/api/v1/auth/login/",
+            {
+                "email": "normal.single@example.com",
+                "password": STRONG_PASSWORD,
+                "remember_me": True,
+            },
+            format="json",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+            HTTP_REFERER=self.SAME_REFERER,
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self._assert_same_origin_cookies(login_res.cookies)
+        self.assertTrue(bool(login_res.cookies["mg_refresh_token"]["max-age"]))
+        csrf_token = login_res.json()["data"]["csrf_token"]
+
+        me_res = self.client.get(
+            "/api/v1/auth/me/",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+        )
+        self.assertEqual(me_res.status_code, 200)
+        self.assertEqual(me_res.json()["data"]["user"]["email"], "normal.single@example.com")
+
+        refresh_res = self.client.post(
+            "/api/v1/auth/refresh/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+            HTTP_REFERER=self.SAME_REFERER,
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(refresh_res.status_code, 200)
+        rotated_csrf = refresh_res.json()["data"]["csrf_token"]
+
+        logout_res = self.client.post(
+            "/api/v1/auth/logout/",
+            {},
+            format="json",
+            secure=True,
+            HTTP_HOST=self.SAME_HOST,
+            HTTP_ORIGIN=self.SAME_ORIGIN,
+            HTTP_REFERER=self.SAME_REFERER,
+            HTTP_X_CSRFTOKEN=rotated_csrf,
+        )
+        self.assertEqual(logout_res.status_code, 200)
+        self.assertEqual(
+            self.client.get("/api/v1/auth/me/", secure=True, HTTP_HOST=self.SAME_HOST).status_code,
+            401,
+        )
+
+
+

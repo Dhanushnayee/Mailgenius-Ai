@@ -7,14 +7,27 @@
 
 ## 1. Recommended Production Topology
 
-Serve frontend and backend under a **shared root domain** so `HttpOnly` JWT cookies with `SameSite=Lax` work cleanly across all browsers (including Safari ITP):
+To eliminate browser third-party cookie blocking (`SameSite=None` rejections in Safari ITP, Brave, Firefox ETP, and Chrome Privacy Sandbox), serve the frontend SPA and Django API on the **same origin** or a **shared root domain**:
 
-- **Frontend SPA (Vercel):** `https://app.<yourdomain>.com`
-- **Backend API (Render / Docker + Gunicorn):** `https://api.<yourdomain>.com`
-- **Cookie Domain:** `AUTH_COOKIE_DOMAIN=.<yourdomain>.com` (with `AUTH_COOKIE_SECURE=True`, `AUTH_COOKIE_SAMESITE=Lax`)
+### Option A (Recommended): Unified Single-Domain Render Web Service (`https://mailgenius-ai-ue8o.onrender.com`)
+Root `render.yaml` builds the React SPA (`VITE_API_BASE_URL=/api/v1`, `VITE_BASE_PATH=/`) and serves `dist/` alongside `/api/v1/*` directly from Django + Gunicorn + WhiteNoise (`SERVE_FRONTEND_SPA=True`, `DJANGO_ADMIN_PATH=django-admin/`):
+
+- **Single Origin:** `https://mailgenius-ai-ue8o.onrender.com`
+- **Cookies:** First-party host-only cookies (`AUTH_COOKIE_DOMAIN=""`, `AUTH_COOKIE_SECURE=True`, `AUTH_COOKIE_SAMESITE=Lax`)
 - **Database:** Managed PostgreSQL 15+ with TLS (`DB_SSL_REQUIRE=True`) and automated daily snapshots + PITR
-- **Background Worker:** Always-on Render Worker (or systemd/Docker container) running `python manage.py run_automation_worker --poll-seconds 15 --batch-size 25` (or Celery Beat + Worker if Redis is provisioned)
+- **Background Worker:** Always-on Render Worker running `python manage.py run_automation_worker --poll-seconds 15 --batch-size 25`
 - **Private File Storage:** Private S3-compatible bucket (AWS S3 / Cloudflare R2 / GCS S3-interop) with Block Public Access enabled — **never** rely on ephemeral container local disk in production
+
+### Option B: Render Static Site + Backend Rewrite Proxy (if separating frontend & backend services)
+If `https://mailgenius-ai-ue8o.onrender.com` is configured as a Render Static Site instead of the unified Django web service, Render **Redirects/Rewrites** MUST proxy `/api/*` and `/health/*` to the backend **above** the SPA fallback rule:
+1. `Source: /api/*` → `Destination: https://mailgenius-backend-yt8a.onrender.com/api/*` → `Action: Rewrite`
+2. `Source: /health/*` → `Destination: https://mailgenius-backend-yt8a.onrender.com/health/*` → `Action: Rewrite`
+3. `Source: /*` → `Destination: /index.html` → `Action: Rewrite`
+
+### Option C: Shared Custom Domain (e.g., `app.<yourdomain>.com` + `api.<yourdomain>.com`)
+- **Frontend SPA:** `https://app.<yourdomain>.com`
+- **Backend API:** `https://api.<yourdomain>.com`
+- **Cookie Domain:** `AUTH_COOKIE_DOMAIN=.<yourdomain>.com` (`AUTH_COOKIE_SECURE=True`, `AUTH_COOKIE_SAMESITE=Lax`)
 
 ---
 

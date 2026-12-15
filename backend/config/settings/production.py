@@ -8,6 +8,7 @@ from core.env import (
     get_env_int,
     get_env_str,
     has_cross_site_origins,
+    merge_host_into_list,
     merge_origin_into_list,
     normalize_cookie_samesite,
     normalize_origin,
@@ -27,6 +28,7 @@ from .base import (
     EMAIL_PROVIDER,
     EMAIL_USE_SSL,
     EMAIL_USE_TLS,
+    FRONTEND_DIST_DIR,
     FRONTEND_URL,
     JWT_SIGNING_KEY,
     MIDDLEWARE,
@@ -103,8 +105,21 @@ if EMAIL_PROVIDER == "resend":
             "RESEND_FROM_EMAIL must be set in production when EMAIL_PROVIDER='resend'."
         )
 
+_render_external_hostname = get_env_str("RENDER_EXTERNAL_HOSTNAME", default="")
+if _render_external_hostname:
+    ALLOWED_HOSTS = merge_host_into_list(ALLOWED_HOSTS, _render_external_hostname)
+
 if not ALLOWED_HOSTS:
     raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS must be explicitly set in production.")
+
+_render_external_origin = normalize_origin(get_env_str("RENDER_EXTERNAL_URL", default=""))
+if _render_external_origin.startswith("https://") and "*" not in _render_external_origin:
+    CORS_ALLOWED_ORIGINS = merge_origin_into_list(
+        CORS_ALLOWED_ORIGINS, _render_external_origin
+    )
+    CSRF_TRUSTED_ORIGINS = merge_origin_into_list(
+        CSRF_TRUSTED_ORIGINS, _render_external_origin
+    )
 
 if not CORS_ALLOWED_ORIGINS:
     raise ImproperlyConfigured("CORS_ALLOWED_ORIGINS must be explicitly set in production.")
@@ -151,6 +166,10 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
+
+if FRONTEND_DIST_DIR.is_dir():
+    WHITENOISE_ROOT = FRONTEND_DIST_DIR
+    WHITENOISE_ADD_HEADERS_FUNCTION = "core.spa.whitenoise_spa_headers"
 
 # HTTPS & security header hardening
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

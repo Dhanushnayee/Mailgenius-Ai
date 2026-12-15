@@ -63,17 +63,28 @@ export default function LoginPage() {
       .getDemoConfig()
       .then((res) => {
         if (!active) return;
-        const payload = res?.data;
-        const explicitlyDisabledByBackend = payload?.enabled === false;
+        const payload = res && typeof res === 'object' ? res.data : null;
+        if (!payload || typeof payload !== 'object') {
+          setDemoConfig((prev) => ({
+            ...prev,
+            enabled: allowDemoUi,
+            accountReady: false,
+            adminEnabled: false,
+            adminAccountReady: false,
+            isPreviewFallback: false,
+          }));
+          return;
+        }
+        const explicitlyDisabledByBackend = payload.enabled === false;
         const adminEnabled =
-          payload?.admin_enabled !== undefined
+          payload.admin_enabled !== undefined
             ? Boolean(payload.admin_enabled)
-            : Boolean(payload?.admin_account_ready);
+            : Boolean(payload.admin_account_ready);
         setDemoConfig({
           enabled: !explicitlyDisabledByBackend,
-          accountReady: !explicitlyDisabledByBackend && payload?.account_ready !== false,
+          accountReady: !explicitlyDisabledByBackend && payload.account_ready !== false,
           adminEnabled: !explicitlyDisabledByBackend && adminEnabled,
-          adminAccountReady: Boolean(payload?.admin_account_ready),
+          adminAccountReady: Boolean(payload.admin_account_ready),
           isPreviewFallback: false,
         });
       })

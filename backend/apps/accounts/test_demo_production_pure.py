@@ -266,6 +266,71 @@ class CORSAndProductionConfigPureTests(unittest.TestCase):
         self.assertIn("https://dhanushnayee.github.io", render_src)
         self.assertIn("mailgenius-backend-yt8a.onrender.com", render_src)
 
+    def test_single_domain_render_blueprint_and_spa_routing_invariants(self):
+        from core.env import has_cross_site_origins, merge_host_into_list
+        from core.spa_utils import resolve_safe_file as _resolve_safe_file
+        import tempfile
+
+        self.assertEqual(
+            merge_host_into_list(["existing.example"], "mailgenius-ai-ue8o.onrender.com"),
+            ["existing.example", "mailgenius-ai-ue8o.onrender.com"],
+        )
+        # Reject unsafe host values
+        self.assertEqual(
+            merge_host_into_list(["a.example"], "*.onrender.com"),
+            ["a.example"],
+        )
+        self.assertEqual(
+            merge_host_into_list(["a.example"], "https://bad.example/path"),
+            ["a.example"],
+        )
+
+        # Single-domain Render deployment is same-site -> keeps SameSite=Lax
+        self.assertFalse(
+            has_cross_site_origins(
+                ["mailgenius-ai-ue8o.onrender.com"],
+                ["https://mailgenius-ai-ue8o.onrender.com"],
+            )
+        )
+
+        root_render_src = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
+        urls_src = (BACKEND_ROOT / "config" / "urls.py").read_text(encoding="utf-8")
+        prod_src = (BACKEND_ROOT / "config" / "settings" / "production.py").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("VITE_API_BASE_URL=/api/v1", root_render_src)
+        self.assertIn("VITE_BASE_PATH=/", root_render_src)
+        self.assertIn("gunicorn --chdir backend config.wsgi:application", root_render_src)
+        self.assertIn("https://mailgenius-ai-ue8o.onrender.com", root_render_src)
+        self.assertIn('key: AUTH_COOKIE_SAMESITE\n        value: "Lax"', root_render_src)
+        self.assertIn('key: SERVE_FRONTEND_SPA\n        value: "True"', root_render_src)
+        self.assertIn('key: DJANGO_ADMIN_PATH\n        value: "django-admin/"', root_render_src)
+
+        self.assertIn("spa_index_view", urls_src)
+        self.assertIn("spa_asset_view", urls_src)
+        self.assertIn("api|health|static|media|assets", urls_src)
+        self.assertIn("RENDER_EXTERNAL_HOSTNAME", prod_src)
+        self.assertIn("WHITENOISE_ROOT = FRONTEND_DIST_DIR", prod_src)
+
+        base_src = (BACKEND_ROOT / "config" / "settings" / "base.py").read_text(encoding="utf-8")
+        views_src = (BACKEND_ROOT / "apps" / "accounts" / "views.py").read_text(encoding="utf-8")
+        self.assertIn('DEMO_ACCOUNT_EMAIL = get_env_str("DEMO_ACCOUNT_EMAIL", default=DEMO_USER_EMAIL)', base_src)
+        self.assertIn('DEMO_ACCOUNT_PASSWORD = get_env_str("DEMO_ACCOUNT_PASSWORD", default=DEMO_USER_PASSWORD)', base_src)
+        self.assertIn("key: DEMO_ACCOUNT_EMAIL", root_render_src)
+        self.assertIn("key: DEMO_ACCOUNT_PASSWORD", root_render_src)
+        self.assertIn("python backend/manage.py migrate --noinput && python backend/manage.py seed_demo_account", root_render_src)
+        self.assertIn("ensure_demo_account(", views_src)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+            (base / "assets").mkdir()
+            (base / "assets" / "app.js").write_text("ok", encoding="utf-8")
+            (base / ".secret").write_text("hidden", encoding="utf-8")
+            self.assertIsNotNone(_resolve_safe_file(base / "assets", "app.js"))
+            self.assertIsNone(_resolve_safe_file(base / "assets", "../.secret"))
+            self.assertIsNone(_resolve_safe_file(base, ".secret"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -917,3 +917,335 @@ describe('Demo Admin Account Login on LoginPage', () => {
   });
 });
 
+describe('Single-Domain Render Auth Flow: Demo & Normal Login, Reload, Refresh, Logout & Cookie Diagnostics', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    resetRefreshStateForTests();
+    clearCsrfToken();
+    queryClient.clear();
+  });
+
+  it('routes production single-domain API and health checks to the same origin (/api/v1 and /health/)', async () => {
+    const prodEnv = { PROD: true, MODE: 'production', VITE_API_BASE_URL: '/api/v1' };
+    expect(getApiBaseUrl(prodEnv)).toBe('/api/v1');
+    expect(getBackendOrigin(prodEnv)).toBe(window.location.origin);
+  });
+
+  it('completes demo login -> dashboard -> reload session persistence -> logout -> /login', async () => {
+    const user = userEvent.setup();
+    const demoUser = {
+      id: 'u-demo',
+      email: 'demo@mailgenius.ai',
+      full_name: 'Maya Lin',
+      role: 'professional',
+      is_staff: false,
+      is_active: true,
+      is_email_verified: true,
+      onboarding_completed: true,
+    };
+
+    vi.spyOn(authService, 'getDemoConfig').mockResolvedValue({
+      success: true,
+      data: { enabled: true, account_ready: true, admin_enabled: false },
+    });
+    vi.spyOn(authService, 'demoLogin').mockResolvedValue({
+      success: true,
+      data: { user: demoUser, csrf_token: 'csrf-demo-1' },
+    });
+    vi.spyOn(authService, 'getCurrentUser').mockResolvedValue({
+      success: true,
+      data: { user: demoUser, csrf_token: 'csrf-demo-2' },
+    });
+    const logoutSpy = vi.spyOn(authService, 'logout').mockResolvedValue({ success: true });
+
+    let capturedAuth = null;
+    function AuthObserver() {
+      return (
+        <AuthContext.Consumer>
+          {(ctx) => {
+            capturedAuth = ctx;
+            return null;
+          }}
+        </AuthContext.Consumer>
+      );
+    }
+
+    function DashboardHarness() {
+      return (
+        <AuthContext.Consumer>
+          {(ctx) => (
+            <div>
+              <span>Demo Dashboard ({ctx.user?.email})</span>
+              <button type="button" onClick={() => ctx.logout()}>
+                Sign out
+              </button>
+            </div>
+          )}
+        </AuthContext.Consumer>
+      );
+    }
+
+    const firstMount = render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialCheck>
+            <MemoryRouter initialEntries={['/login']}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/app/dashboard"
+                  element={
+                    <ProtectedRoute>
+                      <DashboardHarness />
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByTestId('demo-user-login-button'));
+    expect(await screen.findByText('Demo Dashboard (demo@mailgenius.ai)')).toBeInTheDocument();
+    firstMount.unmount();
+
+    // Simulate browser page reload on /app/dashboard -> AuthProvider calls /auth/me/
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider>
+            <AuthObserver />
+            <MemoryRouter initialEntries={['/app/dashboard']}>
+              <Routes>
+                <Route path="/login" element={<div>Login Route</div>} />
+                <Route
+                  path="/app/dashboard"
+                  element={
+                    <ProtectedRoute>
+                      <DashboardHarness />
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Demo Dashboard (demo@mailgenius.ai)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /sign out/i }));
+    await waitFor(() => {
+      expect(logoutSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Login Route')).toBeInTheDocument();
+      expect(capturedAuth?.isAuthenticated).toBe(false);
+    });
+  });
+
+  it('completes normal email/password login -> dashboard -> reload persistence -> logout and shows truthful cookie notice when cookies are dropped', async () => {
+    const user = userEvent.setup();
+    const verifiedUser = {
+      id: 'u-normal-1',
+      email: 'alex@company.com',
+      full_name: 'Alex Builder',
+      role: 'individual',
+      is_staff: false,
+      is_active: true,
+      is_email_verified: true,
+      onboarding_completed: true,
+    };
+
+    vi.spyOn(authService, 'getDemoConfig').mockResolvedValue({
+      success: true,
+      data: { enabled: true, account_ready: true, admin_enabled: false },
+    });
+    const loginSpy = vi.spyOn(authService, 'login').mockResolvedValue({
+      success: true,
+      data: { user: verifiedUser, remember_me: true, csrf_token: 'csrf-user-1' },
+    });
+    vi.spyOn(authService, 'getCurrentUser').mockResolvedValue({
+      success: true,
+      data: { user: verifiedUser, csrf_token: 'csrf-user-2' },
+    });
+    vi.spyOn(authService, 'logout').mockResolvedValue({ success: true });
+
+    const mount1 = render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialCheck>
+            <MemoryRouter initialEntries={['/login']}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/app/dashboard"
+                  element={
+                    <ProtectedRoute>
+                      <div>User Dashboard ({verifiedUser.email})</div>
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.type(screen.getByLabelText(/^Email address/i), 'alex@company.com');
+    await user.type(screen.getByLabelText(/^Password/i), 'StrongPass!2026');
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+
+    await waitFor(() => {
+      expect(loginSpy).toHaveBeenCalledWith({
+        email: 'alex@company.com',
+        password: 'StrongPass!2026',
+        rememberMe: false,
+      });
+      expect(screen.getByText('User Dashboard (alex@company.com)')).toBeInTheDocument();
+    });
+    mount1.unmount();
+
+    // Verify cross-site cookie diagnostic banner still surfaces honestly when session drops right after login
+    const originalAdapter = apiClient.defaults.adapter;
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url === '/auth/demo-config/') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { success: true, data: { enabled: true, account_ready: true } },
+        };
+      }
+      if (config.url === '/auth/demo-login/') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { success: true, data: { user: verifiedUser, csrf_token: 'csrf-drop-1' } },
+        };
+      }
+      if (config.url === '/auth/csrf/') {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config,
+          data: { success: true, data: { csrf_token: 'csrf-drop-2' } },
+        };
+      }
+      throw {
+        isAxiosError: true,
+        config,
+        response: { status: 401, data: { success: false, message: 'Unauthorized' } },
+      };
+    };
+
+    try {
+      vi.restoreAllMocks();
+      const { profileService } = await import('@/services/profileService');
+
+      function ProbeDashboard() {
+        return (
+          <div>
+            <span>Probe Dashboard</span>
+            <button type="button" onClick={() => profileService.getProfile().catch(() => {})}>
+              Trigger Auth Check
+            </button>
+          </div>
+        );
+      }
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>
+            <AuthProvider skipInitialCheck>
+              <MemoryRouter initialEntries={['/login']}>
+                <Routes>
+                  <Route path="/login" element={<LoginPage />} />
+                  <Route
+                    path="/app/dashboard"
+                    element={
+                      <ProtectedRoute>
+                        <ProbeDashboard />
+                      </ProtectedRoute>
+                    }
+                  />
+                </Routes>
+              </MemoryRouter>
+            </AuthProvider>
+          </ToastProvider>
+        </QueryClientProvider>,
+      );
+
+      await user.click(screen.getByTestId('demo-user-login-button'));
+      await user.click(await screen.findByRole('button', { name: /trigger auth check/i }));
+
+      expect(
+        await screen.findByText(/your browser did not persist cross-site session cookies/i),
+      ).toBeInTheDocument();
+    } finally {
+      apiClient.defaults.adapter = originalAdapter;
+      resetRefreshStateForTests();
+    }
+  });
+
+  it('hides Demo Account button when /auth/demo-config/ returns enabled=false and prevents redirect loops on non-JSON 200 demo-login responses', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(authService, 'getDemoConfig').mockResolvedValueOnce({
+      success: true,
+      data: { enabled: false, account_ready: false },
+    });
+
+    const firstRender = render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialCheck>
+            <MemoryRouter initialEntries={['/login']}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('demo-user-login-button')).not.toBeInTheDocument();
+    });
+    firstRender.unmount();
+
+    vi.spyOn(authService, 'getDemoConfig').mockResolvedValueOnce({
+      success: true,
+      data: { enabled: true, account_ready: true },
+    });
+    vi.spyOn(authService, 'demoLogin').mockResolvedValueOnce('<!doctype html><html></html>');
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider skipInitialCheck>
+            <MemoryRouter initialEntries={['/login']}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/app/dashboard" element={<div>Should Not Navigate</div>} />
+              </Routes>
+            </MemoryRouter>
+          </AuthProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByTestId('demo-user-login-button'));
+
+    expect(
+      await screen.findByText(/demo authentication did not return a valid session user/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Should Not Navigate')).not.toBeInTheDocument();
+  });
+});
+

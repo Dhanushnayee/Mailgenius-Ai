@@ -8,7 +8,7 @@ import { getSafeRedirectPath } from '@/utils/authValidation';
  * (/login, /register, /forgot-password, /reset-password) to avoid redundant sign-ins.
  */
 export default function GuestOnlyRoute({ children = null }) {
-  const { isLoading, isAuthenticated, isEmailVerified, user } = useAuth();
+  const { isLoading, isAuthenticated, isEmailVerified, isSuspended, user } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -19,7 +19,7 @@ export default function GuestOnlyRoute({ children = null }) {
     );
   }
 
-  if (isAuthenticated && isEmailVerified) {
+  if (isAuthenticated && isEmailVerified && !isSuspended) {
     const defaultRoute =
       user?.onboarding_completed === false ? '/app/onboarding' : '/app/dashboard';
     const target = getSafeRedirectPath(location.state?.from, defaultRoute);
