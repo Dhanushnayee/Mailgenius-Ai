@@ -169,11 +169,10 @@ STORAGES = {
         "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
     },
 }
-
 if FRONTEND_DIST_DIR.is_dir():
     WHITENOISE_ROOT = FRONTEND_DIST_DIR
-    WHITENOISE_ADD_HEADERS_FUNCTION = "core.spa.whitenoise_spa_headers"
-
+    from core.spa import whitenoise_spa_headers
+    WHITENOISE_ADD_HEADERS_FUNCTION = whitenoise_spa_headers
 # HTTPS & security header hardening
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = get_env_bool("DJANGO_SECURE_SSL_REDIRECT", default=True)
