@@ -62,6 +62,45 @@ class Phase20BillingRemovalRegressionTests(unittest.TestCase):
         self.assertIn("RemoveField", mig_0012)
         self.assertIn("billing_notifications", mig_0012)
 
+    def test_no_billing_notifications_across_serializers_services_and_frontend(self):
+        forbidden_tokens = (
+            "billing_notifications",
+            "admin_billing_notifications",
+            "billing_notification",
+        )
+        backend_targets = [
+            BACKEND_ROOT / "apps/accounts/profile_models.py",
+            BACKEND_ROOT / "apps/accounts/profile_serializers.py",
+            BACKEND_ROOT / "apps/accounts/profile_views.py",
+            BACKEND_ROOT / "apps/accounts/services/profile_service.py",
+            BACKEND_ROOT / "apps/accounts/services/account_service.py",
+            BACKEND_ROOT / "apps/accounts/services/email_service.py",
+            BACKEND_ROOT / "apps/automation/constants.py",
+            BACKEND_ROOT / "apps/automation/models.py",
+            BACKEND_ROOT / "apps/automation/services/notification_delivery.py",
+            BACKEND_ROOT / "apps/automation/services/notification_service.py",
+            BACKEND_ROOT / "apps/workspace/services.py",
+            BACKEND_ROOT / "apps/analytics/constants.py",
+            BACKEND_ROOT / "apps/analytics/serializers.py",
+            BACKEND_ROOT / "apps/analytics/views.py",
+            BACKEND_ROOT / "apps/analytics/services/admin_service.py",
+        ]
+        frontend_targets = [
+            REPO_ROOT / "src/pages/app/settings/NotificationPreferencesPage.jsx",
+            REPO_ROOT / "src/pages/app/notifications/NotificationsPage.jsx",
+            REPO_ROOT / "src/pages/admin/AdminDashboardPage.jsx",
+            REPO_ROOT / "src/services/profileService.js",
+            REPO_ROOT / "src/services/notificationService.js",
+            REPO_ROOT / "src/services/adminService.js",
+            REPO_ROOT / "src/context/UserProfileContext.jsx",
+        ]
+
+        for path in [*backend_targets, *frontend_targets]:
+            self.assertTrue(path.exists(), f"Expected audited file to exist: {path}")
+            content = path.read_text(encoding="utf-8").lower()
+            for token in forbidden_tokens:
+                self.assertNotIn(token, content, f"Forbidden token '{token}' found in {path}")
+
 
 class Phase20MigrationAndStaticSecurityAuditTests(unittest.TestCase):
     """Static verification of migration graph, security invariants, and zero-TS frontend policy."""
