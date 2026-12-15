@@ -61,6 +61,7 @@ class Phase20BillingRemovalRegressionTests(unittest.TestCase):
         self.assertIn("0011_resend_otp_tracking_and_purpose", mig_0012)
         self.assertIn("RemoveField", mig_0012)
         self.assertIn("billing_notifications", mig_0012)
+        self.assertIn("DROP COLUMN IF EXISTS", mig_0012)
 
     def test_no_billing_notifications_across_serializers_services_and_frontend(self):
         forbidden_tokens = (
@@ -69,10 +70,14 @@ class Phase20BillingRemovalRegressionTests(unittest.TestCase):
             "billing_notification",
         )
         backend_targets = [
+            BACKEND_ROOT / "apps/accounts/models.py",
+            BACKEND_ROOT / "apps/accounts/admin.py",
             BACKEND_ROOT / "apps/accounts/profile_models.py",
             BACKEND_ROOT / "apps/accounts/profile_serializers.py",
             BACKEND_ROOT / "apps/accounts/profile_views.py",
             BACKEND_ROOT / "apps/accounts/services/profile_service.py",
+            BACKEND_ROOT / "apps/accounts/services/demo_service.py",
+            BACKEND_ROOT / "apps/accounts/management/commands/seed_demo_account.py",
             BACKEND_ROOT / "apps/accounts/services/account_service.py",
             BACKEND_ROOT / "apps/accounts/services/email_service.py",
             BACKEND_ROOT / "apps/automation/constants.py",

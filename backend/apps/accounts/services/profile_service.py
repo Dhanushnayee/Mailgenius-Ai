@@ -45,12 +45,15 @@ _PREFERENCES_MUTABLE_FIELDS = (
     "timezone",
     "date_format",
     "time_format",
+    "in_app_notifications",
     "email_notifications",
     "product_updates",
     "security_notifications",
     "usage_alerts",
     "scheduled_email_reminders",
     "follow_up_reminders",
+    "automation_notifications",
+    "gmail_notifications",
 )
 
 
