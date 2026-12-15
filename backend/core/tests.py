@@ -339,9 +339,10 @@ class SingleDomainSpaRoutingTests(TestCase):
                 self.assertTrue(no_slash["Location"].endswith("/api/v1/auth/demo-config/"))
 
                 # Unknown API routes return Django JSON 404 envelope, never React NotFoundPage HTML
-                unknown_api = self.client.get("/api/v1/route-does-not-exist/")
-                self.assertEqual(unknown_api.status_code, 404)
-                self.assertEqual(unknown_api.json()["errors"]["code"], "NOT_FOUND")
+                for unknown_path in ("/api/v1/route-does-not-exist/", "/api/unknown"):
+                    unknown_api = self.client.get(unknown_path)
+                    self.assertEqual(unknown_api.status_code, 404)
+                    self.assertEqual(unknown_api.json()["errors"]["code"], "NOT_FOUND")
 
             with override_settings(FRONTEND_DIST_DIR=dist, SERVE_FRONTEND_SPA=False):
                 disabled = self.client.get("/")

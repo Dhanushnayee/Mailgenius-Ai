@@ -131,6 +131,9 @@ if not CSRF_TRUSTED_ORIGINS:
 if any("*" in origin for origin in CSRF_TRUSTED_ORIGINS):
     raise ImproperlyConfigured("Wildcard origins are forbidden in CSRF_TRUSTED_ORIGINS.")
 
+if not get_env_str("FRONTEND_URL", default="") and _render_external_origin.startswith("https://"):
+    FRONTEND_URL = _render_external_origin
+
 _normalized_frontend_origin = normalize_origin(FRONTEND_URL)
 if _normalized_frontend_origin.startswith("https://") and "*" not in _normalized_frontend_origin:
     CORS_ALLOWED_ORIGINS = merge_origin_into_list(
