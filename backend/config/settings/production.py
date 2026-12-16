@@ -171,7 +171,7 @@ STORAGES = {
 }
 if FRONTEND_DIST_DIR.is_dir():
     WHITENOISE_ROOT = FRONTEND_DIST_DIR
-    from core.spa import whitenoise_spa_headers
+    from core.spa_utils import whitenoise_spa_headers
     WHITENOISE_ADD_HEADERS_FUNCTION = whitenoise_spa_headers
 # HTTPS & security header hardening
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

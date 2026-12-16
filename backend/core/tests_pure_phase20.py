@@ -254,6 +254,22 @@ class Phase20MigrationAndStaticSecurityAuditTests(unittest.TestCase):
         unused = [name for name in imported_names if name not in referenced_names]
         self.assertEqual(unused, [], f"Unused imports found in seed_demo_account.py: {unused}")
 
+    def test_production_settings_does_not_import_drf_or_models_early(self):
+        prod_src = (BACKEND_ROOT / "config/settings/production.py").read_text(encoding="utf-8")
+        self.assertIn("from core.spa_utils import whitenoise_spa_headers", prod_src)
+        self.assertNotIn("from core.spa import whitenoise_spa_headers", prod_src)
+
+        spa_utils_src = (BACKEND_ROOT / "core/spa_utils.py").read_text(encoding="utf-8")
+        for forbidden in ("django", "rest_framework", "apps.", "core.exceptions"):
+            self.assertNotIn(forbidden, spa_utils_src)
+
+        spa_src = (BACKEND_ROOT / "core/spa.py").read_text(encoding="utf-8")
+        tree = ast.parse(spa_src)
+        top_level_imports = [
+            node.module for node in tree.body if isinstance(node, ast.ImportFrom) and node.module
+        ]
+        self.assertNotIn("core.exceptions", top_level_imports)
+
 
 if __name__ == "__main__":
     unittest.main()

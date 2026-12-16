@@ -70,6 +70,19 @@ This report documents every code/configuration defect uncovered and resolved saf
 
 ---
 
+## Fix 6: `AppRegistryNotReady` Crash During Render `collectstatic` When `dist/` Exists
+- **Files Modified:**
+  - `/backend/config/settings/production.py`
+  - `/backend/core/spa.py`
+- **Root Cause:**
+  When `dist/` existed during build/startup (`FRONTEND_DIST_DIR.is_dir()`), `config/settings/production.py` imported `whitenoise_spa_headers` from `core.spa`. `core/spa.py` imported `core.exceptions` at module top level, which imported `rest_framework.views` -> `rest_framework.schemas` -> `DEFAULT_AUTHENTICATION_CLASSES` -> `apps.accounts.authentication` -> `django.contrib.auth.models.AbstractBaseUser` before Django had finished loading `INSTALLED_APPS`, crashing `manage.py collectstatic` with `django.core.exceptions.AppRegistryNotReady: Apps aren't loaded yet.`.
+- **Fix Applied:**
+  - Updated `backend/config/settings/production.py` to import `whitenoise_spa_headers` from pure-Python `core.spa_utils` (zero Django/DRF imports).
+  - Moved `from core.exceptions import not_found_view` inside `spa_index_view()` in `backend/core/spa.py`.
+- **Regression Test:** `test_production_settings_does_not_import_drf_or_models_early` in `backend/core/tests_pure_phase20.py`.
+
+---
+
 ## Pre-Existing Verified Fixes Preserved on Disk
 - `backend/apps/accounts/migrations/0012_remove_billing_notifications.py` — Safely drops `billing_notifications` from `UserPreferences` state and uses `DROP COLUMN IF EXISTS` for idempotent PostgreSQL repair.
 - `backend/apps/accounts/services/profile_service.py` — Uses `UserPreferences.objects.select_related("user").get_or_create(user=user)` with zero references to removed billing fields.

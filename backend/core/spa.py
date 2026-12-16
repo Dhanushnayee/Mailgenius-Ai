@@ -10,7 +10,6 @@ from django.http import FileResponse, Http404, HttpResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
 
-from core.exceptions import not_found_view
 from core.spa_utils import (
     STATIC_FILE_EXTENSIONS as _STATIC_FILE_EXTENSIONS,
     resolve_safe_file as _resolve_safe_file,
@@ -62,6 +61,8 @@ def spa_asset_view(request, asset_path: str, subdir: str = "assets"):
 @ensure_csrf_cookie
 def spa_index_view(request):
     """Serve the React SPA entry point for non-API routes while ensuring csrftoken cookie."""
+    from core.exceptions import not_found_view
+
     if request.method not in ("GET", "HEAD"):
         return not_found_view(request)
 
