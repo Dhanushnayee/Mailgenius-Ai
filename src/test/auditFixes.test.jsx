@@ -5,9 +5,11 @@ import { AuthContext } from '@/context/contexts';
 import { ToastProvider } from '@/context/ToastContext';
 import AdminDashboardPage from '@/pages/admin/AdminDashboardPage';
 import DashboardPage from '@/pages/app/DashboardPage';
+import AttachmentList from '@/components/email/AttachmentList';
 import { adminService } from '@/services/adminService';
 import { dashboardService } from '@/services/dashboardService';
 import { router } from '@/app/router';
+import { resolveBackendUrl } from '@/utils/env';
 
 function collectRegisteredPaths(routes, prefix = '', acc = new Set()) {
   for (const route of routes || []) {
@@ -152,5 +154,38 @@ describe('Project Audit Fixes — Admin Tab Sync, Legacy Routes & Dashboard Copy
     expect(await screen.findByText('Connect Gmail & Inbox')).toBeInTheDocument();
     expect(screen.queryByText(/ready for phase 14/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/will connect in phases 14/i)).not.toBeInTheDocument();
+  });
+
+  it('resolves relative backend attachment download URLs against configured cross-origin backend', () => {
+    const prodCrossOriginEnv = {
+      PROD: true,
+      MODE: 'production',
+      VITE_API_BASE_URL: 'https://mailgenius-backend-yt8a.onrender.com/api/v1',
+    };
+    expect(
+      resolveBackendUrl('/api/v1/emails/attachments/att-42/download/', prodCrossOriginEnv),
+    ).toBe('https://mailgenius-backend-yt8a.onrender.com/api/v1/emails/attachments/att-42/download/');
+    expect(
+      resolveBackendUrl('https://cdn.example.com/file.pdf', prodCrossOriginEnv),
+    ).toBe('https://cdn.example.com/file.pdf');
+
+    render(
+      <AttachmentList
+        attachments={[
+          {
+            id: 'att-42',
+            original_filename: 'report.pdf',
+            file_size: 2048,
+            download_url: '/api/v1/emails/attachments/att-42/download/',
+          },
+        ]}
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: /download report\.pdf/i });
+    expect(link).toHaveAttribute(
+      'href',
+      'http://localhost:8000/api/v1/emails/attachments/att-42/download/',
+    );
   });
 });

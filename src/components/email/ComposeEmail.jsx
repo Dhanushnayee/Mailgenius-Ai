@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -1689,9 +1690,9 @@ export default function ComposeEmail({
             Scheduled for <strong>{lastScheduledNotice.local_label}</strong> via Gmail.
           </span>
           <div className="flex items-center gap-3">
-            <a href="/app/email/scheduled" className="font-semibold underline">
+            <Link to="/app/email/scheduled" className="font-semibold underline">
               View Scheduled Emails
-            </a>
+            </Link>
             <button
               type="button"
               onClick={() => setLastScheduledNotice(null)}

@@ -190,6 +190,52 @@ class Phase20MigrationAndStaticSecurityAuditTests(unittest.TestCase):
         ts_files = list(src_dir.rglob("*.ts")) + list(src_dir.rglob("*.tsx"))
         self.assertEqual(ts_files, [], f"Forbidden TypeScript files found in src/: {ts_files}")
 
+    def test_render_blueprints_python_version_frontend_url_and_no_duplicate_migrate(self):
+        backend_render = (BACKEND_ROOT / "render.yaml").read_text(encoding="utf-8")
+        root_render = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
+
+        self.assertNotIn('value: "3.11.2"', backend_render)
+        self.assertNotIn('value: "3.11.2"', root_render)
+        self.assertIn('value: "3.11.11"', backend_render)
+        self.assertIn('value: "3.11.11"', root_render)
+
+        self.assertIn(
+            'key: FRONTEND_URL\n        value: "https://mailgenius-ai-ue8o.onrender.com"',
+            backend_render,
+        )
+        self.assertIn("https://dhanushnayee.github.io,https://mailgenius-ai-ue8o.onrender.com", backend_render)
+
+        # preDeployCommand runs migrate + seed_demo_account once; startCommand only launches gunicorn
+        self.assertEqual(backend_render.count("python manage.py migrate --noinput"), 1)
+        self.assertEqual(root_render.count("python backend/manage.py migrate --noinput"), 1)
+
+    def test_analytics_csv_export_sets_nosniff_and_workspace_logs_errors(self):
+        analytics_views = (BACKEND_ROOT / "apps/analytics/views.py").read_text(encoding="utf-8")
+        self.assertIn('response["X-Content-Type-Options"] = "nosniff"', analytics_views)
+
+        workspace_views = (BACKEND_ROOT / "apps/workspace/views.py").read_text(encoding="utf-8")
+        self.assertIn("logger.warning(", workspace_views)
+
+    def test_seed_demo_account_has_no_unused_top_level_imports(self):
+        seed_path = BACKEND_ROOT / "apps/accounts/management/commands/seed_demo_account.py"
+        source = seed_path.read_text(encoding="utf-8")
+        tree = ast.parse(source, str(seed_path))
+
+        imported_names: dict[str, int] = {}
+        for node in tree.body:
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    imported_names[alias.asname or alias.name] = node.lineno
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    imported_names[alias.asname or alias.name.split(".")[0]] = node.lineno
+
+        referenced_names = {
+            node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        }
+        unused = [name for name in imported_names if name not in referenced_names]
+        self.assertEqual(unused, [], f"Unused imports found in seed_demo_account.py: {unused}")
+
 
 if __name__ == "__main__":
     unittest.main()

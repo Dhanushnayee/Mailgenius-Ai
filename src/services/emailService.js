@@ -1,5 +1,5 @@
 import apiClient, { ensureCsrfToken } from '@/services/apiClient';
-import { getApiBaseUrl } from '@/utils/env';
+import { getApiBaseUrl, resolveBackendUrl } from '@/utils/env';
 
 /**
  * REST API service for Phase 08 Email Workspace & Local Draft Management.
@@ -97,7 +97,10 @@ export const emailService = {
     return response.data;
   },
 
-  getAttachmentDownloadUrl(attachmentId) {
+  getAttachmentDownloadUrl(attachmentId, rawDownloadUrl = '') {
+    if (rawDownloadUrl && typeof rawDownloadUrl === 'string' && rawDownloadUrl.trim()) {
+      return resolveBackendUrl(rawDownloadUrl);
+    }
     return `${getApiBaseUrl()}/emails/attachments/${encodeURIComponent(attachmentId)}/download/`;
   },
 };

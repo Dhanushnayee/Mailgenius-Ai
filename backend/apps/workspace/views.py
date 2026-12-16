@@ -1,5 +1,7 @@
 """Thin DRF APIView layer for Phase 07 dashboard, navigation, and notifications endpoints."""
 
+import logging
+
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
@@ -19,6 +21,8 @@ from apps.workspace.services import (
     build_notifications_payload,
 )
 from core.responses import error_response, success_response
+
+logger = logging.getLogger("mailgenius.workspace.views")
 
 
 def _apply_no_store_headers(response):
@@ -255,7 +259,8 @@ class NotificationUnreadCountView(APIView):
 
             unread_count = count_unread_notifications(request.user)
             delivery_status = "active_phase_19"
-        except Exception:
+        except Exception as exc:
+            logger.warning("Failed to fetch unread notification count (%s)", type(exc).__name__)
             unread_count = 0
             delivery_status = "unavailable"
         data = {

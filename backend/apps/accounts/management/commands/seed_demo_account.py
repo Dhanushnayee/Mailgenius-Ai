@@ -6,30 +6,10 @@ Argon2id password hasher and refuses to run in production unless explicitly allo
 """
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
-from django.utils import timezone
 
-from apps.accounts.constants import (
-    EmailLength,
-    EmailTone,
-    EmploymentStatus,
-    ExperienceLevel,
-    FormalityPreference,
-    Industry,
-    SupportedLanguage,
-    UserRole,
-    WritingStyle,
-)
-from apps.accounts.services.auth_service import split_full_name
-from apps.accounts.services.profile_service import (
-    get_or_create_preferences,
-    get_or_create_profile,
-)
-from core.validators import normalize_email_address
-
-User = get_user_model()
+from apps.accounts.constants import UserRole
+from apps.accounts.services.profile_service import get_or_create_profile
 
 
 class Command(BaseCommand):

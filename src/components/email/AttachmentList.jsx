@@ -1,5 +1,6 @@
 import { Download, FileArchive, FileImage, FileSpreadsheet, FileText, Paperclip, Trash2 } from 'lucide-react';
 import { emailService } from '@/services/emailService';
+import { resolveBackendUrl } from '@/utils/env';
 import { formatFileSize, getFileExtension } from '@/utils/emailValidation';
 
 function getAttachmentIcon(filename) {
@@ -28,8 +29,9 @@ export default function AttachmentList({
     <ul className={compact ? 'space-y-1.5' : 'grid gap-2 sm:grid-cols-2'} aria-label="Email attachments">
       {attachments.map((attachment) => {
         const Icon = getAttachmentIcon(attachment.original_filename);
-        const downloadUrl =
-          attachment.download_url || emailService.getAttachmentDownloadUrl(attachment.id);
+        const downloadUrl = attachment.download_url
+          ? resolveBackendUrl(attachment.download_url)
+          : emailService.getAttachmentDownloadUrl(attachment.id);
         const isRemoving = removingId === attachment.id;
 
         return (

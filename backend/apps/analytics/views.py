@@ -138,6 +138,7 @@ class AnalyticsExportView(APIView):
         filename = f"mailgenius-analytics-{date_range.start_local_date.isoformat()}-to-{date_range.end_local_date.isoformat()}.csv"
         response = HttpResponse(csv_body, content_type="text/csv; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        response["X-Content-Type-Options"] = "nosniff"
         return response
 
 

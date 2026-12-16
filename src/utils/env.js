@@ -42,6 +42,26 @@ export function getBackendOrigin(env) {
   }
 }
 
+export function resolveBackendUrl(pathOrUrl, env) {
+  if (!pathOrUrl || typeof pathOrUrl !== 'string') {
+    return '';
+  }
+  const trimmed = pathOrUrl.trim();
+  if (!trimmed) {
+    return '';
+  }
+  if (
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://')
+  ) {
+    return trimmed;
+  }
+  const origin = getBackendOrigin(env);
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return origin ? `${origin}${normalizedPath}` : normalizedPath;
+}
+
 export function getAppName(env) {
   const target = env ?? import.meta.env;
   const configured = target?.VITE_APP_NAME;

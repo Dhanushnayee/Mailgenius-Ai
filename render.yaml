@@ -13,11 +13,11 @@ services:
     plan: starter
     buildCommand: npm install --include=dev --no-audit --no-fund && VITE_API_BASE_URL=/api/v1 VITE_BASE_PATH=/ npm run build && pip install -r backend/requirements/production.txt && python backend/manage.py collectstatic --noinput
     preDeployCommand: python backend/manage.py migrate --noinput && python backend/manage.py seed_demo_account
-    startCommand: python backend/manage.py migrate --noinput && python backend/manage.py seed_demo_account && gunicorn --chdir backend config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
+    startCommand: gunicorn --chdir backend config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
     healthCheckPath: /health/
     envVars:
       - key: PYTHON_VERSION
-        value: "3.11.2"
+        value: "3.11.11"
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.production
       - key: DJANGO_DEBUG
@@ -122,7 +122,7 @@ services:
     startCommand: python manage.py run_automation_worker --poll-seconds 15 --batch-size 25
     envVars:
       - key: PYTHON_VERSION
-        value: "3.11.2"
+        value: "3.11.11"
       - key: DJANGO_SETTINGS_MODULE
         value: config.settings.production
       - key: DJANGO_DEBUG
