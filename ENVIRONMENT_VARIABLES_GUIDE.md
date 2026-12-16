@@ -48,9 +48,10 @@
 | `AUTH_ACCESS_COOKIE_NAME` / `AUTH_REFRESH_COOKIE_NAME` | `mg_access_token` / `mg_refresh_token` | Cookie names |
 | `JWT_ACCESS_TOKEN_MINUTES` | `15` | Short-lived access JWT |
 | `JWT_REFRESH_TOKEN_DAYS` / `JWT_REFRESH_TOKEN_REMEMBER_DAYS` | `1` / `30` | Refresh lifetime |
-| `DEMO_ACCOUNT_ENABLED` | `True` | Enables `GET /api/v1/auth/demo-config/` & `POST /api/v1/auth/demo-login/` |
+| `DEMO_ACCOUNT_ENABLED` | `True` | Enables `GET /api/v1/auth/demo-config/`, `POST /api/v1/auth/demo-login/`, and `seed_demo_account` (blank values keep `True`) |
+| `DEMO_LOGIN_ENABLED` | `True` | Alias flag kept ON by default across web, worker, and production settings |
 | `DEMO_ACCOUNT_EMAIL` | `demo@mailgenius.ai` | Default demo user email |
-| `DEMO_ACCOUNT_PASSWORD` | **Secret** (`sync: false`) | Password seeded via `manage.py seed_demo_account` / auto-provision |
+| `DEMO_ACCOUNT_PASSWORD` | `""` *(optional)* | Empty by default so Render deploys cleanly with `set_unusable_password()` + `/api/v1/auth/demo-login/`; set a password if manual form login is desired |
 | `DEMO_ACCOUNT_FULL_NAME` | `Maya Lin` | Demo display name |
 | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` / `DEMO_ADMIN_FULL_NAME` | *(optional)* | Enables optional Demo Admin role login when both email+password are set |
 

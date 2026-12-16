@@ -26,12 +26,17 @@ Defined in `/backend/render.yaml`:
   ```
 - **Start Command:**
   ```bash
-  gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
+  python manage.py migrate --noinput && python manage.py seed_demo_account && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
   ```
-  > *Free-tier note:* Render's Free plan does not run `preDeployCommand`. If deploying the backend on Render Free tier, prepend `python manage.py migrate --noinput && python manage.py seed_demo_account && ` to the Start Command.
+  > *Both `preDeployCommand` and `startCommand` run `migrate --noinput && seed_demo_account` idempotently so the default demo account (`demo@mailgenius.ai`) is seeded on both Render Free and Starter plans.*
 - **Health Check Path:** `/health/`
-- **Required Cross-Origin / Cookie Env Vars:**
+- **Required Cross-Origin, Cookie & Demo Env Vars:**
   - `DJANGO_SETTINGS_MODULE=config.settings.production`
+  - `DEMO_ACCOUNT_ENABLED=True`
+  - `DEMO_LOGIN_ENABLED=True`
+  - `DEMO_ACCOUNT_EMAIL=demo@mailgenius.ai`
+  - `DEMO_ACCOUNT_FULL_NAME=Maya Lin`
+  - `DEMO_ACCOUNT_PASSWORD=""` *(leave empty for secure passwordless `/api/v1/auth/demo-login/` or set a custom password in Render Dashboard)*
   - `FRONTEND_URL=https://mailgenius-ai-ue8o.onrender.com`
   - `DJANGO_ALLOWED_HOSTS=mailgenius-backend-yt8a.onrender.com,mailgenius-ai-ue8o.onrender.com`
   - `CORS_ALLOWED_ORIGINS=https://dhanushnayee.github.io,https://mailgenius-ai-ue8o.onrender.com`

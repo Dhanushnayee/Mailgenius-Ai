@@ -13,7 +13,7 @@ services:
     plan: starter
     buildCommand: npm install --include=dev --no-audit --no-fund && VITE_API_BASE_URL=/api/v1 VITE_BASE_PATH=/ npm run build && pip install -r backend/requirements/production.txt && python backend/manage.py collectstatic --noinput
     preDeployCommand: python backend/manage.py migrate --noinput && python backend/manage.py seed_demo_account
-    startCommand: gunicorn --chdir backend config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
+    startCommand: python backend/manage.py migrate --noinput && python backend/manage.py seed_demo_account && gunicorn --chdir backend config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
     healthCheckPath: /health/
     envVars:
       - key: PYTHON_VERSION
@@ -30,10 +30,12 @@ services:
         value: "django-admin/"
       - key: DEMO_ACCOUNT_ENABLED
         value: "True"
+      - key: DEMO_LOGIN_ENABLED
+        value: "True"
       - key: DEMO_ACCOUNT_EMAIL
         value: "demo@mailgenius.ai"
       - key: DEMO_ACCOUNT_PASSWORD
-        sync: false
+        value: ""
       - key: DEMO_ACCOUNT_FULL_NAME
         value: "Maya Lin"
       - key: DJANGO_SECURE_SSL_REDIRECT
@@ -128,7 +130,15 @@ services:
       - key: DJANGO_DEBUG
         value: "False"
       - key: DEMO_ACCOUNT_ENABLED
-        value: "False"
+        value: "True"
+      - key: DEMO_LOGIN_ENABLED
+        value: "True"
+      - key: DEMO_ACCOUNT_EMAIL
+        value: "demo@mailgenius.ai"
+      - key: DEMO_ACCOUNT_PASSWORD
+        value: ""
+      - key: DEMO_ACCOUNT_FULL_NAME
+        value: "Maya Lin"
       - key: DB_SSL_REQUIRE
         value: "True"
       - key: DJANGO_SECRET_KEY

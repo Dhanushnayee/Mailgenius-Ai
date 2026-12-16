@@ -4,19 +4,21 @@ This report documents every code/configuration defect uncovered and resolved saf
 
 ---
 
-## Fix 1: Render Blueprint `FRONTEND_URL`, Python Runtime Pin & Duplicate Migration Removal
+## Fix 1: Render Blueprint `FRONTEND_URL`, Python Runtime Pin, Demo Defaults ON & Startup Seeding
 - **Files Modified:**
   - `/backend/render.yaml`
   - `/render.yaml`
+  - `/backend/core/env.py`
+  - `/.env.example`
 - **Root Cause:**
   1. Both Render blueprints pinned `PYTHON_VERSION: "3.11.2"`, which fails on Render's newer base image (`/opt/render/project/python/Python-3.11.2/bin/python3.11: No such file or directory` followed by PEP 668 `externally-managed-environment`).
   2. `backend/render.yaml` set `FRONTEND_URL: "https://dhanushnayee.github.io"` even though the primary production frontend is `https://mailgenius-ai-ue8o.onrender.com`, causing Google OAuth callbacks and password-reset emails to redirect to GitHub Pages.
-  3. Both blueprints executed `migrate --noinput && seed_demo_account` in BOTH `preDeployCommand` and `startCommand`, duplicating database migrations on every server restart.
+  3. Worker services had `DEMO_ACCOUNT_ENABLED: "False"`, `DEMO_ACCOUNT_PASSWORD` used `sync: false` (blocking zero-prompt Blueprint deploys), `get_env_bool` returned `False` if an env var was set to blank `""`, and Render Free plans skip `preDeployCommand` so `seed_demo_account` must also run in `startCommand`.
 - **Fix Applied:**
   - Updated `PYTHON_VERSION` to `"3.11.11"` across web and worker services in both `/backend/render.yaml` and `/render.yaml`.
   - Updated `FRONTEND_URL` in `/backend/render.yaml` to `"https://mailgenius-ai-ue8o.onrender.com"` while preserving `"https://dhanushnayee.github.io,https://mailgenius-ai-ue8o.onrender.com"` in `CORS_ALLOWED_ORIGINS` and `CSRF_TRUSTED_ORIGINS`.
-  - Removed redundant `migrate && seed_demo_account` from `startCommand`, keeping it cleanly in `preDeployCommand` (with `startCommand` launching `gunicorn` directly).
-- **Regression Test:** `test_render_blueprints_python_version_frontend_url_and_no_duplicate_migrate` in `backend/core/tests_pure_phase20.py`.
+  - Enabled `DEMO_ACCOUNT_ENABLED: "True"` and `DEMO_LOGIN_ENABLED: "True"` across all web and worker services, defaulted `DEMO_ACCOUNT_PASSWORD` to `""` (passwordless `/api/v1/auth/demo-login/` ready out of the box), uncommented `VITE_DEMO_LOGIN_ENABLED=true` in `.env.example`, updated `get_env_bool()` in `backend/core/env.py` to treat blank env values as `default`, and ensured both `preDeployCommand` and `startCommand` execute `migrate --noinput && seed_demo_account` idempotently.
+- **Regression Test:** `test_render_blueprints_python_version_frontend_url_and_demo_defaults_on` in `backend/core/tests_pure_phase20.py`.
 
 ---
 

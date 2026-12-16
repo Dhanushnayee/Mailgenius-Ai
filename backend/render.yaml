@@ -11,7 +11,7 @@ services:
     plan: starter
     buildCommand: pip install -r requirements/production.txt && python manage.py collectstatic --noinput
     preDeployCommand: python manage.py migrate --noinput && python manage.py seed_demo_account
-    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
+    startCommand: python manage.py migrate --noinput && python manage.py seed_demo_account && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 60 --access-logfile - --error-logfile -
     healthCheckPath: /health/
     envVars:
       - key: PYTHON_VERSION
@@ -24,10 +24,12 @@ services:
         value: "False"
       - key: DEMO_ACCOUNT_ENABLED
         value: "True"
+      - key: DEMO_LOGIN_ENABLED
+        value: "True"
       - key: DEMO_ACCOUNT_EMAIL
         value: "demo@mailgenius.ai"
       - key: DEMO_ACCOUNT_PASSWORD
-        sync: false
+        value: ""
       - key: DEMO_ACCOUNT_FULL_NAME
         value: "Maya Lin"
       - key: DJANGO_SECURE_SSL_REDIRECT
@@ -122,7 +124,15 @@ services:
       - key: DJANGO_DEBUG
         value: "False"
       - key: DEMO_ACCOUNT_ENABLED
-        value: "False"
+        value: "True"
+      - key: DEMO_LOGIN_ENABLED
+        value: "True"
+      - key: DEMO_ACCOUNT_EMAIL
+        value: "demo@mailgenius.ai"
+      - key: DEMO_ACCOUNT_PASSWORD
+        value: ""
+      - key: DEMO_ACCOUNT_FULL_NAME
+        value: "Maya Lin"
       - key: DB_SSL_REQUIRE
         value: "True"
       - key: DJANGO_SECRET_KEY

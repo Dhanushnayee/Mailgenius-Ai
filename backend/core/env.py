@@ -30,7 +30,7 @@ def get_env_str(name, default="", required=False):
 
 def get_env_bool(name, default=False):
     raw = os.environ.get(name)
-    if raw is None:
+    if raw is None or not raw.strip():
         return default
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 

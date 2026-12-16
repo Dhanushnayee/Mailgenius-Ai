@@ -190,7 +190,10 @@ class Phase20MigrationAndStaticSecurityAuditTests(unittest.TestCase):
         ts_files = list(src_dir.rglob("*.ts")) + list(src_dir.rglob("*.tsx"))
         self.assertEqual(ts_files, [], f"Forbidden TypeScript files found in src/: {ts_files}")
 
-    def test_render_blueprints_python_version_frontend_url_and_no_duplicate_migrate(self):
+    def test_render_blueprints_python_version_frontend_url_and_demo_defaults_on(self):
+        from unittest.mock import patch
+        from core.env import get_env_bool
+
         backend_render = (BACKEND_ROOT / "render.yaml").read_text(encoding="utf-8")
         root_render = (REPO_ROOT / "render.yaml").read_text(encoding="utf-8")
 
@@ -205,9 +208,24 @@ class Phase20MigrationAndStaticSecurityAuditTests(unittest.TestCase):
         )
         self.assertIn("https://dhanushnayee.github.io,https://mailgenius-ai-ue8o.onrender.com", backend_render)
 
-        # preDeployCommand runs migrate + seed_demo_account once; startCommand only launches gunicorn
-        self.assertEqual(backend_render.count("python manage.py migrate --noinput"), 1)
-        self.assertEqual(root_render.count("python backend/manage.py migrate --noinput"), 1)
+        # Both preDeployCommand and startCommand run migrate + seed_demo_account for Free & Starter plans
+        self.assertEqual(backend_render.count("python manage.py migrate --noinput"), 2)
+        self.assertEqual(backend_render.count("python manage.py seed_demo_account"), 2)
+        self.assertEqual(root_render.count("python backend/manage.py migrate --noinput"), 2)
+        self.assertEqual(root_render.count("python backend/manage.py seed_demo_account"), 2)
+
+        # All demo account settings default to ON across web & worker services
+        self.assertNotIn('key: DEMO_ACCOUNT_ENABLED\n        value: "False"', backend_render)
+        self.assertNotIn('key: DEMO_ACCOUNT_ENABLED\n        value: "False"', root_render)
+        self.assertEqual(backend_render.count('key: DEMO_ACCOUNT_ENABLED\n        value: "True"'), 2)
+        self.assertEqual(backend_render.count('key: DEMO_LOGIN_ENABLED\n        value: "True"'), 2)
+        self.assertEqual(root_render.count('key: DEMO_ACCOUNT_ENABLED\n        value: "True"'), 2)
+        self.assertEqual(root_render.count('key: DEMO_LOGIN_ENABLED\n        value: "True"'), 2)
+
+        # Blank env vars preserve default=True in get_env_bool
+        with patch.dict("os.environ", {"DEMO_ACCOUNT_ENABLED": "", "DEMO_LOGIN_ENABLED": "   "}, clear=False):
+            self.assertTrue(get_env_bool("DEMO_ACCOUNT_ENABLED", default=True))
+            self.assertTrue(get_env_bool("DEMO_LOGIN_ENABLED", default=True))
 
     def test_analytics_csv_export_sets_nosniff_and_workspace_logs_errors(self):
         analytics_views = (BACKEND_ROOT / "apps/analytics/views.py").read_text(encoding="utf-8")
